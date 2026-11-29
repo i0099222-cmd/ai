@@ -533,6 +533,7 @@ XCO로 읽는 것 (SAP abap-cheat-sheets 예제로 확인한 API)
 3. 에러가 하나라도 있으면 한 건도 안 올린다
 4. 없으면 `MODIFY ENTITIES … IN LOCAL MODE CREATE` (활성 데이터, `%is_draft = off`). 필수·코드값·존재 확인과 채번·기본값은 저장할 때 BO가 한다 (그 메시지엔 행 번호가 없다). 성공 메시지('업로드 완료')는 업로드 때만 (화면 저장엔 건수 0이라 안 뜸) 액션이 아니라 saver `save_modified`에서 띄운다 — 액션 시점은 저장 검증 전이라 거기서 띄우면 검증에 걸릴 때 성공·실패가 같이 나온다. 액션은 Local Types 맨 위 `lcl_upload=>count`(핸들러·saver 공용 static 변수)에 건수만 남기고, 저장이 끝나면(검증 통과) saver가 `reported-%other`로 성공 메시지를 붙인다. 그래서 매핑·VH·SB·기술부채 BDEF도 `managed with additional save` + saver `lsc_zr_cmsm_*` (요청은 메일 saver에 추가)
 
+- 매핑 업로드는 생성 + 수정: 같은 소스 시스템·As-Is 유형·As-Is이고 To-Be가 빈(As-Is만 있는) 저장된 매핑이 딱 한 건이면, 새로 만들지 않고 그 매핑에 엑셀에 적힌 칸만 채운다(`UPDATE SET FIELDS` — 빈 칸은 그대로, 구분은 기존 그대로). 그런 매핑이 여러 건이면 그 행은 에러. To-Be가 이미 있는 매핑과 As-Is가 같으면 새 매핑(1:N). 편집 중(초안)인 매핑은 잠금 에러
 - 요청 업로드는 줄마다 담당자 메일이 간다
 - 기술부채 `debtcat`(부채 구분)은 BO에 필드가 생기면 `CREATE FIELDS`에 추가
 - 파일 선택 팝업: root abstract entity + 추상 BDEF + `deep parameter` 조합이 필요하다 (PCE 2023 이상, 최근 UI5). 그래도 텍스트 칸이면 릴리스·UI5 버전 문제 — 프로젝트에서 이미 쓰는 업로드 방식(UI5 FileUploader 확장 등)에 맞추고 핸들러 로직은 그대로 쓴다

@@ -95,6 +95,8 @@ TABS = [
     ],
     auto=['등록번호 (MP-nnnn) — 저장할 때 채번', '등록자·등록 일시 = 업로드한 사람·시각'],
     notes=['한 줄 = 매핑 한 건 (As-Is 하나 → To-Be 하나)',
+           'To-Be가 빈(As-Is만 있는) 매핑에 To-Be 채우기: 소스 시스템·As-Is 유형·As-Is를 같게 하고 To-Be를 적어 올리면 새 줄이 아니라 그 매핑에 채워진다 (엑셀에 값이 있는 칸만 바뀌고 빈 칸은 기존 값 그대로)',
+           '같은 As-Is라도 To-Be가 이미 있는 매핑이면 새 매핑(한 줄 더)으로 등록된다 (As-Is 하나 → To-Be 여러 개)',
            '구분·소스 시스템·As-Is·To-Be가 모두 같은 매핑이 이미 있으면 그 줄은 에러',
            'To-Be 유형이 TCODE가 아니면 UI 칸(UI 종류·앱 ID·Semantic Object-Action·React 앱·URI)은 비운다'],
   ),

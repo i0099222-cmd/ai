@@ -558,11 +558,13 @@ CLASS lhc_mapping IMPLEMENTATION.
       APPEND VALUE #( %tky        = ls_map-%tky
                       %state_area = 'DUPLICATE' ) TO reported-mapping.
 
-      IF ls_map-TobeName IS INITIAL.
+      " As-Is·To-Be 가 둘 다 비었으면 비교할 게 없다 (필수 검증이 잡는다)
+      "   To-Be 만 빈(As-Is 만 있는) 매핑도 검사한다 — 같은 As-Is 로 To-Be 없는 매핑이 여러 건 생기지 않게
+      IF ls_map-TobeName IS INITIAL AND ls_map-AsisName IS INITIAL.
         CONTINUE.
       ENDIF.
 
-      " 저장된 다른 매핑 중 같은 조합 (신규는 As-Is가 비어 있어 To-Be만으로 비교된다)
+      " 저장된 다른 매핑 중 같은 조합 (신규는 As-Is가 비어 있어 To-Be만으로, As-Is만 있는 건 As-Is만으로 비교된다)
       SELECT SINGLE mapid FROM ztcmsm00190
         WHERE mapuuid  <> @ls_map-MapUuid
           AND mapkind  =  @ls_map-MapKind
@@ -584,7 +586,9 @@ CLASS lhc_mapping IMPLEMENTATION.
       APPEND VALUE #( %tky = ls_map-%tky ) TO failed-mapping.
       APPEND VALUE #( %tky              = ls_map-%tky
                       %state_area       = 'DUPLICATE'
-                      %element-TobeName = if_abap_behv=>mk-on
+                      " To-Be 가 비었으면 As-Is 칸에 표시
+                      %element-TobeName = COND #( WHEN ls_map-TobeName IS NOT INITIAL THEN if_abap_behv=>mk-on )
+                      %element-AsisName = COND #( WHEN ls_map-TobeName IS INITIAL     THEN if_abap_behv=>mk-on )
                       %msg              = new_message_with_text(
                                             severity = if_abap_behv_message=>severity-error
                                             text     = lv_text ) )

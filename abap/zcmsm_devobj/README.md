@@ -202,7 +202,7 @@ ADT: `ZC_CMSM_*` 우클릭 → New Metadata Extension → 이름은 CDS와 같�
 | `setMapId` | 저장 (생성) | MP-nnnn 채번 (번호 범위 구간 02) |
 | `validateMandatory` | 저장, Prepare | 위 표의 필수 |
 | `validateObjectType` | 저장, Prepare | As-Is 유형은 `ZI_CMSM_AsisTypeVH`(RFC·FM·PROXY·TABLE·TCODE·CLASS·CDS), To-Be 유형은 `ZI_CMSM_TobeTypeVH`(VH·SRVB 제외)에 있는 값만. 드롭다운도 같은 뷰 |
-| `validateDuplicate` | 저장, Prepare | 구분·소스 시스템·As-Is 유형·As-Is·To-Be 유형·To-Be가 모두 같은 저장된 매핑이 있으면 에러 (N:1, 1:N은 허용) |
+| `validateDuplicate` | 저장, Prepare | 구분·소스 시스템·As-Is 유형·As-Is·To-Be 유형·To-Be가 모두 같은 저장된 매핑이 있으면 에러 (N:1, 1:N은 허용). To-Be만 빈(As-Is만 있는) 매핑도 검사 — As-Is·To-Be가 둘 다 빈 경우만 건너뜀 |
 
 수정·삭제는 누구나 가능 (요청처럼 사람별 제한 없음).
 

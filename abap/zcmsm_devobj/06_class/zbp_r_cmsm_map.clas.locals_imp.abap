@@ -614,6 +614,25 @@ CLASS lhc_mapping IMPLEMENTATION.
         FIELDS ( MapKind SrcSysId AsisType AsisName TobeType TobeName ) WITH CORRESPONDING #( keys )
       RESULT DATA(lt_map).
 
+    IF lt_map IS INITIAL.          " FOR ALL ENTRIES 는 빈 itab 이면 테이블 전체를 읽는다
+      RETURN.
+    ENDIF.
+
+    " 1) 저장된 매핑 중 같은 조합을 한 번에 읽는다
+    "    mapuuid <> : 자기 자신은 뺀다 — 수정할 때 DB 에 있는 자기 자신(같은 키)과 부딪히지 않게
+    SELECT mapuuid, mapid, mapkind, srcsysid, asistype, asisname, tobetype, tobename
+      FROM ztcmsm00190
+      FOR ALL ENTRIES IN @lt_map
+      WHERE mapuuid  <> @lt_map-MapUuid
+        AND mapkind  =  @lt_map-MapKind
+        AND srcsysid =  @lt_map-SrcSysId
+        AND asistype =  @lt_map-AsisType
+        AND asisname =  @lt_map-AsisName
+        AND tobetype =  @lt_map-TobeType
+        AND tobename =  @lt_map-TobeName
+      INTO TABLE @DATA(lt_dup).
+
+    " 2) 한 건씩 READ TABLE
     LOOP AT lt_map INTO DATA(ls_map).
 
       APPEND VALUE #( %tky        = ls_map-%tky
@@ -625,24 +644,17 @@ CLASS lhc_mapping IMPLEMENTATION.
         CONTINUE.
       ENDIF.
 
-      " 저장된 다른 매핑 중 같은 조합 (신규는 As-Is가 비어 있어 To-Be만으로, As-Is만 있는 건 As-Is만으로 비교된다)
-      SELECT SINGLE mapid FROM ztcmsm00190
-        WHERE mapuuid  <> @ls_map-MapUuid
-          AND mapkind  =  @ls_map-MapKind
-          AND srcsysid =  @ls_map-SrcSysId
-          AND asistype =  @ls_map-AsisType
-          AND asisname =  @ls_map-AsisName
-          AND tobetype =  @ls_map-TobeType
-          AND tobename =  @ls_map-TobeName
-        INTO @DATA(lv_dup_id).
-
-      IF sy-subrc <> 0.
+      READ TABLE lt_dup INTO DATA(ls_dup)
+           WITH KEY mapkind  = ls_map-MapKind
+                    srcsysid = ls_map-SrcSysId
+                    asistype = ls_map-AsisType
+                    asisname = ls_map-AsisName
+                    tobetype = ls_map-TobeType
+                    tobename = ls_map-TobeName.
+      " 자기 자신이면 중복 아님 (같이 저장되는 다른 건의 조건으로 읽혀 들어온 경우)
+      IF sy-subrc <> 0 OR ls_dup-mapuuid = ls_map-MapUuid.
         CONTINUE.
       ENDIF.
-
-      DATA(lv_text) = COND string( WHEN lv_dup_id IS INITIAL
-                                   THEN `같은 매핑이 이미 등록돼 있습니다.`
-                                   ELSE |같은 매핑이 이미 등록돼 있습니다 ({ lv_dup_id }).| ).
 
       APPEND VALUE #( %tky = ls_map-%tky ) TO failed-mapping.
       APPEND VALUE #( %tky              = ls_map-%tky
@@ -652,7 +664,7 @@ CLASS lhc_mapping IMPLEMENTATION.
                       %element-AsisName = COND #( WHEN ls_map-TobeName IS INITIAL     THEN if_abap_behv=>mk-on )
                       %msg              = new_message_with_text(
                                             severity = if_abap_behv_message=>severity-error
-                                            text     = lv_text ) )
+                                            text     = |같은 매핑이 이미 등록돼 있습니다 ({ ls_dup-mapid }).| ) )
              TO reported-mapping.
 
     ENDLOOP.

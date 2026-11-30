@@ -17,7 +17,7 @@
 | `09_app` | Fiori 앱 manifest의 routing 예시 (탭 + 상세 화면), annotation.xml 예시 | 2 |
 | `10_mail` | 메일 HTML 템플릿 (SMW0 업로드용) | 1 |
 | `11_excel` | 탭별 엑셀 업로드 템플릿 5개 + 생성 스크립트 | 6 |
-| `12_wrapper` | Standard ABAP 래퍼 (Cloud 릴리즈) — CDS 사용처·데이터 소스 `ZCL_CMSM_DDL_WHERE_USED`, 1단계 소스 CDS `ZI_CMSM_DdlUseRaw`·`ZI_CMSM_TadirFull` → `ZI_CMSM_DdlUse`, 함수 모듈 `ZI_CMSM_FuncMod` | 5 |
+| `12_wrapper` | Standard ABAP 래퍼 (Cloud 릴리즈) — CDS 사용처·데이터 소스 `ZCL_CMSM_DDL_WHERE_USED`, 1단계 소스 CDS `ZI_CMSM_DdlUseRaw`·`ZI_CMSM_TadirFull` → `ZI_CMSM_DdlUse`, 함수 모듈 얇은 래퍼 `ZI_CMSM_Tfdir`·`ZI_CMSM_Enlfdir` | 6 |
 
 ADT에서 폴더 순서대로 만들고, 루트와 자식(Req↔ReqHist, Vh↔VhSrc)은 서로 참조하니 **같이 선택해서 한 번에 활성화**한다. 전부 만든 뒤 한꺼번에 활성화해도 된다.
 
@@ -293,10 +293,10 @@ Service Binding 입력: `ZI_CMSM_SysSrvbVH` (`01_vh`) — Z로 시작하는 SRVB
 | `clearWrapType` | Debt Level 변경 | C가 아니면 래핑 여부 비움 (side effects로 바로 반영) |
 | `setDebtId` | 저장 (생성) | TD-nnn 채번 (번호 범위 구간 05) |
 | `validateMandatory` | 저장, Prepare | 위 필수 + 조건부 필수 |
-| `validateDevObj` | 저장, Prepare | 개발 오브젝트가 시스템에 있는지 (`I_CustABAPObjDirectoryEntry`). 유형 → CLASS=CLAS, TABLE=TABL, CDS=DDLS, BO=BDEF, ACTION=BDEF(BO 부분만), VH=DDLS/SHLP, SRVB=SRVB, TCODE=TRAN. FM·RFC는 래퍼 `ZI_CMSM_FuncMod`(TFDIR, Z·Y)로 이름 확인. PROXY는 확인 안 함 |
+| `validateDevObj` | 저장, Prepare | 개발 오브젝트가 시스템에 있는지 (`I_CustABAPObjDirectoryEntry`). 유형 → CLASS=CLAS, TABLE=TABL, CDS=DDLS, BO=BDEF, ACTION=BDEF(BO 부분만), VH=DDLS/SHLP, SRVB=SRVB, TCODE=TRAN. FM·RFC는 `ZI_CMSM_FuncModVH`(TFDIR·ENLFDIR 래퍼 조합, Z·Y)로 이름 확인. PROXY는 확인 안 함 |
 | `validateDuplicate` | 저장, Prepare | 같은 유형·같은 개발 오브젝트의 부채가 이미 있으면 에러 (기존 건의 사용 내역에 추가하라고 안내) |
 
-개발 오브젝트 입력 — 값 도움말 두 가지(창 위쪽에서 고름): ① 함수 모듈 `ZI_CMSM_FuncMod`(`12_wrapper`, Standard ABAP·C1 릴리즈 — 함수 모듈은 TADIR에 개별로 없어서 `TFDIR`·`ENLFDIR`. Z·Y, 원격 호출 가능이면 유형 RFC 아니면 FM, 고르면 유형도 채움. 기술부채 등록 TAB/C/W) ② `ZI_CMSM_DevObjectVH` — 통합 목록 `ZI_CMSM_DevObject`(`02_interface`, 딕셔너리의 오브젝트 UNION 뷰)에서 As-Is를 뺀 것. 통합 목록의 등록 구분(`SourceTab`): TOBE(매핑 To-Be) / ASIS(매핑 As-Is, 신규 매핑은 없음) / VH / SB / TD(기술부채, 부채마다 한 줄). 매핑 한 건은 TOBE·ASIS 두 줄이고 등록번호가 같다. 시스템 칸은 ASIS면 소스 시스템, 나머지는 타겟·등록 시스템. 기술부채 줄의 '설명'은 설계서 개발 ID. 고르면 오브젝트 유형·모듈도 채워진다 (`additionalBinding`). 어디에도 없는 오브젝트는 직접 입력.
+개발 오브젝트 입력 — 값 도움말 두 가지(창 위쪽에서 고름): ① 함수 모듈 `ZI_CMSM_FuncModVH`(`01_vh`, ABAP Cloud — 함수 모듈은 TADIR에 개별로 없어서, Standard ABAP 패키지에 표준 테이블을 그대로 감싼 얇은 래퍼 `ZI_CMSM_Tfdir`(TFDIR)·`ZI_CMSM_Enlfdir`(ENLFDIR)를 C1 릴리즈하고 여기서 조인·필터(Z·Y)·유형(원격 호출 가능이면 RFC 아니면 FM). 고르면 유형도 채움. 래퍼 두 개는 기술부채 등록 TAB/C/W) ② `ZI_CMSM_DevObjectVH` — 통합 목록 `ZI_CMSM_DevObject`(`02_interface`, 딕셔너리의 오브젝트 UNION 뷰)에서 As-Is를 뺀 것. 통합 목록의 등록 구분(`SourceTab`): TOBE(매핑 To-Be) / ASIS(매핑 As-Is, 신규 매핑은 없음) / VH / SB / TD(기술부채, 부채마다 한 줄). 매핑 한 건은 TOBE·ASIS 두 줄이고 등록번호가 같다. 시스템 칸은 ASIS면 소스 시스템, 나머지는 타겟·등록 시스템. 기술부채 줄의 '설명'은 설계서 개발 ID. 고르면 오브젝트 유형·모듈도 채워진다 (`additionalBinding`). 어디에도 없는 오브젝트는 직접 입력.
 
 ### 만드는 순서
 

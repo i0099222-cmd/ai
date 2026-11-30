@@ -28,13 +28,13 @@ define root view entity ZC_CMSM_Debt
       @Search.fuzzinessThreshold: 0.8
       // 값 도움말 두 가지 (값 도움말 창 위쪽에서 고른다. 직접 입력도 가능)
       //   기본: 등록된 개발 오브젝트 — 고르면 유형·모듈도 같이 채운다
-      //   함수 모듈: Z·Y 함수 모듈 (래퍼 ZI_CMSM_FuncMod — TADIR 엔 FM 이 없어서) — 고르면 유형(FM/RFC)도 채운다
+      //   함수 모듈: Z·Y 함수 모듈 (ZI_CMSM_FuncModVH — TFDIR·ENLFDIR 래퍼 조합. TADIR 엔 FM 이 없어서) — 고르면 유형(FM/RFC)도 채운다
       @Consumption.valueHelpDefinition: [{ entity: { name: 'ZI_CMSM_DevObjectVH', element: 'DevObj' },
                                            additionalBinding: [{ localElement: 'ObjType',   element: 'ObjType',   usage: #RESULT },
                                                                { localElement: 'SapModule', element: 'SapModule', usage: #RESULT }] },
                                          { qualifier: 'FuncMod',
                                            label: '함수 모듈',
-                                           entity: { name: 'ZI_CMSM_FuncMod', element: 'FuncName' },
+                                           entity: { name: 'ZI_CMSM_FuncModVH', element: 'FuncName' },
                                            additionalBinding: [{ localElement: 'ObjType', element: 'ObjType', usage: #RESULT }] }]
       DevObj,
       @Consumption.valueHelpDefinition: [{ entity: { name: 'ZI_CMSM_WrapTypeVH', element: 'Value' } }]

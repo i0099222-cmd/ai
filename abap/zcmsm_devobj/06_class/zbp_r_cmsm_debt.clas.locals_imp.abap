@@ -479,9 +479,9 @@ CLASS lhc_techdebt IMPLEMENTATION.
       WHEN `TCODE`.
         lt_range = VALUE #( ( sign = 'I' option = 'EQ' low = 'TRAN' ) ).
       WHEN `FM` OR `RFC`.
-        " 함수 모듈은 TADIR 에 개별로 없다 → 래퍼 ZI_CMSM_FuncMod (TFDIR, Z·Y 만). 이름만 확인 (FM·RFC 구분은 안 봄)
+        " 함수 모듈은 TADIR 에 개별로 없다 → ZI_CMSM_FuncModVH (TFDIR·ENLFDIR 래퍼 조합, Z·Y 만). 이름만 확인 (FM·RFC 구분은 안 봄)
         rv_exists = abap_false.
-        SELECT SINGLE @abap_true FROM zi_cmsm_funcmod
+        SELECT SINGLE @abap_true FROM zi_cmsm_funcmodvh
           WHERE FuncName = @lv_name
           INTO @rv_exists.
         RETURN.

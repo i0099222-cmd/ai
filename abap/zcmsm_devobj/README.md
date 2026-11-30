@@ -527,13 +527,13 @@ XCO로 읽는 것 (SAP abap-cheat-sheets 예제로 확인한 API)
 | 핸들러 (5개) | `uploadexcel` 메서드 하나 (아래 순서) |
 | MDE (5개) | 첫 목록 칸에 `{ type: #FOR_ACTION, dataAction: 'uploadExcel', label: '엑셀 업로드' }` |
 
-`uploadexcel` 순서 (중복 체크만 — 단순하게)
+`uploadexcel` 순서 (있으면 수정, 없으면 생성)
 1. `zcl_cm_common=>drm_decode` 로 DRM 풀기 → `zcl_cm_common=>convert_xlsx_to_itab_v2` 로 `ty_sheet_data` itab (템플릿 칸 순서 = 구조 순서). **시그니처는 가정** (`drm_decode( xstring )` 반환 xstring, `convert_xlsx_to_itab_v2( EXPORTING iv_xstring IMPORTING et_data )`, 1행부터 다 준다) — 다르면 이 두 문장만 고친다
-2. 3행부터 한 줄씩 생성할 값을 만든다 (코드·이름은 대문자). 중복 키가 저장된 건이나 위쪽 행과 같으면 'n행: …' 에러 — 매핑: 구분/소스 시스템/As-Is 유형/As-Is/To-Be 유형/To-Be, VH: 시스템 ID/VH 이름, SB: 시스템 ID/Service Binding, 기술부채: 오브젝트 유형/개발 오브젝트. 요청은 중복 확인 없음
+2. 저장된 건을 `SELECT` 해 두고(키·담당자 칸만), 3행부터 한 줄씩 값을 만든다 (코드·이름은 대문자). 같은 건을 `LOOP … WHERE` / `line_exists` 로 칸 단위로 찾는다 (문자열 키로 묶지 않음) — 있으면 수정(`lt_update`), 없으면 생성(`lt_create`). 같은 건 기준 — VH: 시스템 ID + VH 이름, SB: 시스템 ID + Service Binding (시스템 ID를 비우면 이름만, 여러 건이면 에러), 기술부채: 오브젝트 유형 + 개발 오브젝트, 매핑: 아래. 파일 안에서 같은 건이 두 번 나오면 'n행: …' 에러. VH·SB·기술부채는 담당자(`OwnerId`/`BizOwner`)가 다른 사람이면 수정 행 에러 (업로드는 LOCAL MODE라 화면 기능 제어를 안 타서 직접 확인). 요청은 생성만 (중복 확인 없음)
 3. 에러가 하나라도 있으면 한 건도 안 올린다
-4. 없으면 `MODIFY ENTITIES … IN LOCAL MODE CREATE` (활성 데이터, `%is_draft = off`). 필수·코드값·존재 확인과 채번·기본값은 저장할 때 BO가 한다 (그 메시지엔 행 번호가 없다). 성공 메시지('업로드 완료')는 업로드 때만 (화면 저장엔 건수 0이라 안 뜸) 액션이 아니라 saver `save_modified`에서 띄운다 — 액션 시점은 저장 검증 전이라 거기서 띄우면 검증에 걸릴 때 성공·실패가 같이 나온다. 액션은 Local Types 맨 위 `lcl_upload=>count`(핸들러·saver 공용 static 변수)에 건수만 남기고, 저장이 끝나면(검증 통과) saver가 `reported-%other`로 성공 메시지를 붙인다. 그래서 매핑·VH·SB·기술부채 BDEF도 `managed with additional save` + saver `lsc_zr_cmsm_*` (요청은 메일 saver에 추가)
+4. 없으면 `MODIFY ENTITIES … IN LOCAL MODE` 한 번에 `CREATE FIELDS ( … ) WITH lt_create` + `UPDATE SET FIELDS WITH lt_update` (활성 데이터, `%is_draft = off`. 수정은 엑셀에 값이 있는 칸만 — 빈 칸은 그대로). 필수·코드값·존재 확인과 채번·기본값은 저장할 때 BO가 한다 (그 메시지엔 행 번호가 없다). 성공 메시지('업로드 완료')는 업로드 때만 (화면 저장엔 건수 0이라 안 뜸) 액션이 아니라 saver `save_modified`에서 띄운다 — 액션 시점은 저장 검증 전이라 거기서 띄우면 검증에 걸릴 때 성공·실패가 같이 나온다. 액션은 Local Types 맨 위 `lcl_upload=>count`(핸들러·saver 공용 static 변수)에 건수만 남기고, 저장이 끝나면(검증 통과) saver가 `reported-%other`로 성공 메시지를 붙인다. 그래서 매핑·VH·SB·기술부채 BDEF도 `managed with additional save` + saver `lsc_zr_cmsm_*` (요청은 메일 saver에 추가)
 
-- 매핑 업로드는 생성 + 수정: 같은 소스 시스템·As-Is 유형·As-Is이고 To-Be가 빈(As-Is만 있는) 저장된 매핑이 딱 한 건이면, 새로 만들지 않고 그 매핑에 엑셀에 적힌 칸만 채운다(`UPDATE SET FIELDS` — 빈 칸은 그대로, 구분은 기존 그대로). 그런 매핑이 여러 건이면 그 행은 에러. To-Be가 이미 있는 매핑과 As-Is가 같으면 새 매핑(1:N). 편집 중(초안)인 매핑은 잠금 에러
+- 매핑 같은 건 찾기 (엑셀을 두 번 돈다 — 행 순서와 상관없이 같은 결과): 1번째 = 6개 키(구분·소스 시스템·As-Is 유형·As-Is·To-Be 유형·To-Be)가 모두 같은 저장된 매핑이 있는 행 → 그 건 수정. 2번째 = 나머지 행: 같은 소스 시스템·As-Is 유형·As-Is의 매핑이 딱 한 건(이 파일에서 아직 안 쓴)이면 그 건 수정 (To-Be를 적으면 To-Be도 바뀜 — As-Is만 있던 매핑에 To-Be 채우기), 여러 건(1:N)인데 To-Be를 안 적었으면 에러, 그 밖은 생성 (1:N 새 To-Be). 구분을 비우면 As-Is가 있으면 M, 없으면 N. 수정할 때 구분은 기존 그대로. 신규(As-Is 없음)는 6개 키로만 찾는다. 편집 중(초안)인 건은 잠금 에러
 - 요청 업로드는 줄마다 담당자 메일이 간다
 - 기술부채 `debtcat`(부채 구분)은 BO에 필드가 생기면 `CREATE FIELDS`에 추가
 - 파일 선택 팝업: root abstract entity + 추상 BDEF + `deep parameter` 조합이 필요하다 (PCE 2023 이상, 최근 UI5). 그래도 텍스트 칸이면 릴리스·UI5 버전 문제 — 프로젝트에서 이미 쓰는 업로드 방식(UI5 FileUploader 확장 등)에 맞추고 핸들러 로직은 그대로 쓴다
@@ -573,7 +573,7 @@ As-Is 클래스는 그대로 To-Be 클래스로 가는데 안의 메서드 이�
 
 - 현재 사용자(`cl_abap_context_info=>get_user_technical_name( )`) ≠ 담당자면 `%update`·`%delete`·`%action-Edit` = disabled → 상세 화면 '편집'·'삭제' 버튼이 꺼진다. draft BO의 '편집' 버튼은 `%update`가 아니라 draft action Edit 을 따르므로 BDEF `draft action ( features : instance ) Edit;` 이 필요하다 (없으면 삭제만 꺼지고 편집은 그대로)
 - 담당자가 비어 있으면 누구나 (예전 데이터가 잠기지 않게). 편집 중인 초안(`%is_draft = on`)은 막지 않는다 — 초안에서 담당자를 바꿔도 마저 저장할 수 있게
-- 엑셀 업로드는 `IN LOCAL MODE`라 이 제한을 안 탄다 (생성만 하므로 상관없음)
+- 엑셀 업로드는 `IN LOCAL MODE`라 이 제한을 안 탄다 → 업로드의 수정 행은 `uploadexcel`에서 담당자를 직접 확인한다 (다른 사람이면 그 행 에러, 비어 있으면 누구나)
 - C BDEF는 그대로 (`use update; use delete;`가 기능 제어를 물려받음)
 
 ## 요청 편집 화면의 변경 이력 표: 생성·삭제 버튼 숨김

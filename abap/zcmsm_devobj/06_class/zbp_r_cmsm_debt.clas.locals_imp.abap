@@ -84,7 +84,9 @@ CLASS lhc_techdebt IMPLEMENTATION.
   METHOD uploadexcel.
 
     " 엑셀 업로드 — 템플릿 '업로드' 시트 (1행 컬럼명, 2행 필드명, 3행부터 데이터)
-    "   DRM 풀기 → itab 변환 → 중복 확인 → 중복이 하나라도 있으면 한 건도 안 올림 → 생성
+    "   DRM 풀기 → itab 변환 → 행마다 '있으면 수정, 없으면 생성' → 에러가 하나라도 있으면 한 건도 안 올림
+    "   같은 건 찾기: 오브젝트 유형 + 개발 오브젝트 (저장된 것을 SELECT 해 두고 칸 단위로 비교. 오브젝트 유형을 비우면 개발 오브젝트만으로)
+    "   수정은 엑셀에 값이 있는 칸만 (UPDATE SET FIELDS — 빈 칸은 그대로). 업무담당자만 수정 가능 (화면과 같은 규칙)
     "   필수·코드값 등 나머지는 저장할 때 BO 검증이 막는다
 
     " 엑셀 한 줄 = 템플릿 칸 순서 그대로 (debtcat 부채 구분은 BO 에 필드가 생기면 CREATE 에도 넣는다)
@@ -105,7 +107,11 @@ CLASS lhc_techdebt IMPLEMENTATION.
 
     DATA lt_sheet  TYPE STANDARD TABLE OF ty_sheet_data WITH EMPTY KEY.
     DATA lt_create TYPE TABLE FOR CREATE zr_cmsm_debt.
+    DATA lt_update TYPE TABLE FOR UPDATE zr_cmsm_debt.
     DATA lt_error  TYPE string_table.
+    DATA lt_saved  TYPE STANDARD TABLE OF zr_cmsm_debt WITH EMPTY KEY.   " 저장된 것
+    DATA ls_target TYPE zr_cmsm_debt.
+    DATA lv_hits   TYPE i.
 
     DATA(ls_key) = keys[ 1 ].
 
@@ -119,9 +125,11 @@ CLASS lhc_techdebt IMPLEMENTATION.
     ENDTRY.
 
     IF lt_error IS INITIAL.
-      " 2) 중복 키 = 오브젝트 유형/개발 오브젝트 (저장된 것 + 위쪽 행)
-      SELECT ObjType, DevObj FROM zi_cmsm_debt INTO TABLE @DATA(lt_saved).
-      DATA(lt_dup) = VALUE string_table( FOR s IN lt_saved ( |{ s-ObjType }/{ s-DevObj }| ) ).
+      " 2) 저장된 것 — 수정할 건 찾기용
+      SELECT DebtUuid, ObjType, DevObj, BizOwner
+        FROM zi_cmsm_debt
+        INTO CORRESPONDING FIELDS OF TABLE @lt_saved.
+      DATA(lv_user) = cl_abap_context_info=>get_user_technical_name( ).
 
       " 3) 3행부터 한 줄씩 (빈 줄은 건너뜀). 코드·이름은 대문자로
       LOOP AT lt_sheet INTO DATA(ls_row) FROM 3.
@@ -130,28 +138,60 @@ CLASS lhc_techdebt IMPLEMENTATION.
           CONTINUE.
         ENDIF.
 
-        APPEND VALUE #( %cid          = |ROW{ lv_row }|
-                        %is_draft     = if_abap_behv=>mk-off
-                        SapModule     = to_upper( condense( ls_row-sapmodule ) )
-                        DevId         = ls_row-devid
-                        ObjType       = to_upper( condense( ls_row-objtype ) )
-                        DevObj        = to_upper( condense( ls_row-devobj ) )
-                        WrapType      = to_upper( condense( ls_row-wraptype ) )
-                        SysId         = to_upper( condense( ls_row-sysid ) )
-                        DebtDesc      = ls_row-debtdesc
-                        DebtLevel     = to_upper( condense( ls_row-debtlevel ) )
-                        ImproveStatus = to_upper( condense( ls_row-improvestatus ) )
-                        DebtReason    = ls_row-debtreason
-                        BizOwner      = to_upper( condense( ls_row-bizowner ) ) ) TO lt_create REFERENCE INTO DATA(lr_new).
-        " 중복이면 에러 (저장된 것·위쪽 행과 같은 키)
-        DATA(lv_key) = |{ lr_new->ObjType }/{ lr_new->DevObj }|.
-        IF line_exists( lt_dup[ table_line = lv_key ] ).
-          APPEND |{ lv_row }행: 같은 유형·개발 오브젝트의 부채가 이미 있거나 위쪽 행에 있습니다 ({ lv_key })| TO lt_error.
+        DATA(ls_val) = VALUE zr_cmsm_debt(
+                         SapModule     = to_upper( condense( ls_row-sapmodule ) )
+                         DevId         = ls_row-devid
+                         ObjType       = to_upper( condense( ls_row-objtype ) )
+                         DevObj        = to_upper( condense( ls_row-devobj ) )
+                         WrapType      = to_upper( condense( ls_row-wraptype ) )
+                         SysId         = to_upper( condense( ls_row-sysid ) )
+                         DebtDesc      = ls_row-debtdesc
+                         DebtLevel     = to_upper( condense( ls_row-debtlevel ) )
+                         ImproveStatus = to_upper( condense( ls_row-improvestatus ) )
+                         DebtReason    = ls_row-debtreason
+                         BizOwner      = to_upper( condense( ls_row-bizowner ) ) ).
+
+        " 같은 건 찾기: 오브젝트 유형 + 개발 오브젝트 (오브젝트 유형을 비우면 개발 오브젝트만으로)
+        CLEAR: ls_target, lv_hits.
+        LOOP AT lt_saved INTO DATA(ls_saved) WHERE DevObj = ls_val-DevObj.
+          IF ls_val-ObjType IS INITIAL OR ls_saved-ObjType = ls_val-ObjType.
+            lv_hits += 1.
+            ls_target = ls_saved.
+          ENDIF.
+        ENDLOOP.
+
+        IF lv_hits > 1.
+          APPEND |{ lv_row }행: 같은 개발 오브젝트({ ls_val-DevObj })의 기술부채가 여러 건이라 오브젝트 유형을 적어야 합니다| TO lt_error.
+          CONTINUE.
         ENDIF.
-        APPEND lv_key TO lt_dup.
+
+        " 수정 — 엑셀에 값이 있는 칸만. 업무담당자가 아니면 막는다 (업로드는 LOCAL MODE 라 화면 기능 제어를 안 타서 여기서 확인)
+        IF lv_hits = 1.
+          IF line_exists( lt_update[ DebtUuid = ls_target-DebtUuid ] ).
+            APPEND |{ lv_row }행: 위쪽 행과 같은 개발 오브젝트의 기술부채입니다 ({ ls_val-DevObj })| TO lt_error.
+            CONTINUE.
+          ENDIF.
+          IF ls_target-BizOwner IS NOT INITIAL AND ls_target-BizOwner <> lv_user.
+            APPEND |{ lv_row }행: 업무담당자({ ls_target-BizOwner })만 수정할 수 있습니다 ({ ls_val-DevObj })| TO lt_error.
+            CONTINUE.
+          ENDIF.
+          APPEND CORRESPONDING #( ls_val ) TO lt_update REFERENCE INTO DATA(lr_upd).
+          lr_upd->DebtUuid  = ls_target-DebtUuid.
+          lr_upd->%is_draft = if_abap_behv=>mk-off.
+          CONTINUE.
+        ENDIF.
+
+        " 생성 — 이 파일에서 같은 건을 두 번 만들면 에러
+        IF line_exists( lt_create[ ObjType = ls_val-ObjType DevObj = ls_val-DevObj ] ).
+          APPEND |{ lv_row }행: 위쪽 행과 같은 개발 오브젝트의 기술부채입니다 ({ ls_val-DevObj })| TO lt_error.
+          CONTINUE.
+        ENDIF.
+        APPEND CORRESPONDING #( ls_val ) TO lt_create REFERENCE INTO DATA(lr_new).
+        lr_new->%cid      = |ROW{ lv_row }|.
+        lr_new->%is_draft = if_abap_behv=>mk-off.
       ENDLOOP.
 
-      IF lt_create IS INITIAL.
+      IF lt_create IS INITIAL AND lt_update IS INITIAL AND lt_error IS INITIAL.
         APPEND `올릴 데이터가 없습니다 (3행부터 적습니다).` TO lt_error.
       ENDIF.
     ENDIF.
@@ -172,12 +212,13 @@ CLASS lhc_techdebt IMPLEMENTATION.
     MODIFY ENTITIES OF zr_cmsm_debt IN LOCAL MODE
       ENTITY TechDebt
         CREATE FIELDS ( SapModule DevId ObjType DevObj WrapType SysId DebtDesc DebtLevel ImproveStatus DebtReason BizOwner ) WITH lt_create
+        UPDATE SET FIELDS WITH lt_update                 " 수정: 값이 있는 칸만 (빈 칸은 그대로)
       FAILED failed
       REPORTED reported.
 
     " 성공 메시지는 saver 가 저장이 끝난 뒤에 띄운다 (여기선 건수만 남김)
     IF failed IS INITIAL.
-      lcl_upload=>count = lines( lt_create ).
+      lcl_upload=>count = lines( lt_create ) + lines( lt_update ).
     ENDIF.
 
   ENDMETHOD.

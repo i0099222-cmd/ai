@@ -80,10 +80,14 @@ CLASS lhc_mapping IMPLEMENTATION.
   METHOD uploadexcel.
 
     " 엑셀 업로드 — 템플릿 '업로드' 시트 (1행 컬럼명, 2행 필드명, 3행부터 데이터)
-    "   DRM 풀기 → itab 변환 → 행마다 생성 또는 수정 → 에러가 하나라도 있으면 한 건도 안 올림
-    "   수정: 같은 소스 시스템·As-Is 유형·As-Is 이고 To-Be 가 비어 있는(As-Is 만 있는) 저장된 매핑이 딱 한 건 있으면
-    "         새로 만들지 않고 그 매핑에 To-Be 등 엑셀에 적힌 칸만 채운다 (빈 칸은 그대로 — UPDATE SET FIELDS)
-    "   생성: 그 밖의 행 (As-Is 가 같아도 To-Be 가 이미 있는 매핑이면 1:N 으로 한 줄 더)
+    "   DRM 풀기 → itab 변환 → 행마다 '있으면 수정, 없으면 생성' → 에러가 하나라도 있으면 한 건도 안 올림
+    "   같은 매핑 찾기 (저장된 매핑을 SELECT 해 두고 칸 단위로 비교):
+    "     ① 6개 키(구분·소스 시스템·As-Is 유형·As-Is·To-Be 유형·To-Be)가 모두 같은 매핑 → 그 건 수정
+    "     ② 없으면 같은 As-Is(소스 시스템·유형·이름)의 매핑이 딱 한 건 → 그 건 수정 (To-Be 도 바뀜, As-Is 만 있던 건 To-Be 채움)
+    "        같은 As-Is 가 여러 건(1:N)인데 To-Be 를 안 적었으면 그 행은 에러 (어느 건인지 모름)
+    "     ③ 그 밖 → 생성 (1:N 에 새 To-Be, 이 파일에서 같은 As-Is 둘째 줄 등). 신규(As-Is 없음)는 ①로만 찾는다
+    "     ①에 맞는 행을 먼저 다 처리하고 ②·③을 한다 (행 순서와 상관없이 같은 결과)
+    "   수정은 엑셀에 값이 있는 칸만 (UPDATE SET FIELDS — 빈 칸은 그대로, 구분은 기존 그대로)
     "   필수·코드값 등 나머지는 저장할 때 BO 검증이 막는다
 
     " 엑셀 한 줄 = 템플릿 칸 순서 그대로
@@ -111,6 +115,13 @@ CLASS lhc_mapping IMPLEMENTATION.
     DATA lt_create TYPE TABLE FOR CREATE zr_cmsm_map.
     DATA lt_update TYPE TABLE FOR UPDATE zr_cmsm_map.
     DATA lt_error  TYPE string_table.
+    DATA lt_saved  TYPE STANDARD TABLE OF zr_cmsm_map WITH EMPTY KEY.            " 저장된 매핑
+    DATA lt_used   TYPE SORTED TABLE OF zr_cmsm_map-MapUuid WITH UNIQUE KEY table_line. " 이 파일에서 수정 대상으로 쓴 건
+    DATA lt_done   TYPE SORTED TABLE OF i WITH UNIQUE KEY table_line.                " 1번째에 처리한 엑셀 행
+    DATA ls_target TYPE zr_cmsm_map.
+    DATA ls_cand   TYPE zr_cmsm_map.
+    DATA lv_total  TYPE i.
+    DATA lv_free   TYPE i.
 
     DATA(ls_key) = keys[ 1 ].
 
@@ -124,83 +135,113 @@ CLASS lhc_mapping IMPLEMENTATION.
     ENDTRY.
 
     IF lt_error IS INITIAL.
-      " 2) 저장된 매핑: 중복 키 = 구분/소스 시스템/As-Is 유형/As-Is/To-Be 유형/To-Be (저장된 것 + 위쪽 행)
-      "    As-Is 만 있는(To-Be 가 빈) 매핑은 수정 대상 찾기에도 쓴다
+      " 2) 저장된 매핑 — 수정할 건 찾기용
       SELECT MapUuid, MapKind, SrcSysId, AsisType, AsisName, TobeType, TobeName
         FROM zi_cmsm_map
-        INTO TABLE @DATA(lt_saved).
-      DATA(lt_dup) = VALUE string_table( FOR s IN lt_saved ( |{ s-MapKind }/{ s-SrcSysId }/{ s-AsisType }/{ s-AsisName }/{ s-TobeType }/{ s-TobeName }| ) ).
+        INTO CORRESPONDING FIELDS OF TABLE @lt_saved.
 
-      " 3) 3행부터 한 줄씩 (빈 줄은 건너뜀). 코드·이름은 대문자로
-      LOOP AT lt_sheet INTO DATA(ls_row) FROM 3.
-        DATA(lv_row) = sy-tabix.
-        IF ls_row IS INITIAL.
-          CONTINUE.
-        ENDIF.
+      " 3) 3행부터 두 번 돈다 (빈 줄은 건너뜀). 코드·이름은 대문자로
+      "    1번째: 6개 키가 모두 같은 저장된 매핑이 있는 행만 → 그 건 수정
+      "    2번째: 나머지 행 → 같은 As-Is 한 건이면 수정, 아니면 생성
+      "    정확히 맞는 행을 먼저 잡아야 행 순서와 상관없이 결과가 같다
+      "    (예: 기존 A→X 에 A→Y, A→X 순서로 올려도 X 는 수정, Y 는 1:N 생성)
+      DO 2 TIMES.
+        DATA(lv_pass) = sy-index.
 
-        " 엑셀 한 줄 → 매핑 값
-        DATA(ls_val) = VALUE zr_cmsm_map(
-                         MapKind      = to_upper( condense( ls_row-mapkind ) )
-                         SrcSysId     = to_upper( condense( ls_row-srcsysid ) )
-                         AsisType     = to_upper( condense( ls_row-asistype ) )
-                         AsisName     = to_upper( condense( ls_row-asisname ) )
-                         TgtSysId     = to_upper( condense( ls_row-tgtsysid ) )
-                         TobeType     = to_upper( condense( ls_row-tobetype ) )
-                         TobeName     = to_upper( condense( ls_row-tobename ) )
-                         UiKind       = to_upper( condense( ls_row-uikind ) )
-                         FioriAppId   = ls_row-fioriappid
-                         SemObjAction = ls_row-semobjaction
-                         ReactApp     = ls_row-reactapp
-                         UiUri        = ls_row-uiuri
-                         SapModule    = to_upper( condense( ls_row-sapmodule ) )
-                         Description  = ls_row-description
-                         OwnerId      = to_upper( condense( ls_row-ownerid ) )
-                         ObjCreator   = ls_row-objcreator
-                         ReqId        = to_upper( condense( ls_row-reqid ) ) ).
-
-        " 수정 대상: 같은 소스 시스템·As-Is 유형·As-Is 이고 To-Be 가 빈 저장된 매핑 (위쪽 행이 이미 채운 건 빼고)
-        DATA(lt_asis_only) = VALUE string_table( ).
-        IF ls_val-TobeName IS NOT INITIAL AND ls_val-AsisName IS NOT INITIAL.
-          LOOP AT lt_saved INTO DATA(ls_saved)
-               WHERE SrcSysId = ls_val-SrcSysId AND AsisType = ls_val-AsisType
-                 AND AsisName = ls_val-AsisName AND TobeName IS INITIAL.
-            IF NOT line_exists( lt_update[ MapUuid = ls_saved-MapUuid ] ).
-              APPEND CONV string( ls_saved-MapUuid ) TO lt_asis_only.
-              DATA(ls_target) = ls_saved.
-            ENDIF.
-          ENDLOOP.
-        ENDIF.
-
-        IF lines( lt_asis_only ) > 1.
-          APPEND |{ lv_row }행: To-Be 가 빈 같은 As-Is 매핑이 여러 건이라 어느 건을 채울지 모릅니다 ({ ls_val-SrcSysId }/{ ls_val-AsisType }/{ ls_val-AsisName })| TO lt_error.
-          CONTINUE.
-        ENDIF.
-
-        IF lines( lt_asis_only ) = 1.
-          " 수정 — 그 매핑의 구분은 그대로 두고 중복 확인
-          DATA(lv_key) = |{ ls_target-MapKind }/{ ls_val-SrcSysId }/{ ls_val-AsisType }/{ ls_val-AsisName }/{ ls_val-TobeType }/{ ls_val-TobeName }|.
-          IF line_exists( lt_dup[ table_line = lv_key ] ).
-            APPEND |{ lv_row }행: 이미 등록됐거나 위쪽 행과 같은 매핑입니다 ({ lv_key })| TO lt_error.
+        LOOP AT lt_sheet INTO DATA(ls_row) FROM 3.
+          DATA(lv_row) = sy-tabix.
+          IF ls_row IS INITIAL OR line_exists( lt_done[ table_line = lv_row ] ).
+            CONTINUE.
           ENDIF.
-          APPEND lv_key TO lt_dup.
-          " 엑셀에 값이 있는 칸만 바뀐다 (MODIFY … UPDATE SET FIELDS). 구분은 기존 그대로
-          ls_val-MapKind = ls_target-MapKind.
-          APPEND CORRESPONDING #( ls_val ) TO lt_update REFERENCE INTO DATA(lr_upd).
-          lr_upd->MapUuid   = ls_target-MapUuid.
-          lr_upd->%is_draft = if_abap_behv=>mk-off.
-          CONTINUE.
-        ENDIF.
 
-        " 생성 — 중복이면 에러 (저장된 것·위쪽 행과 같은 키)
-        lv_key = |{ ls_val-MapKind }/{ ls_val-SrcSysId }/{ ls_val-AsisType }/{ ls_val-AsisName }/{ ls_val-TobeType }/{ ls_val-TobeName }|.
-        IF line_exists( lt_dup[ table_line = lv_key ] ).
-          APPEND |{ lv_row }행: 이미 등록됐거나 위쪽 행과 같은 매핑입니다 ({ lv_key })| TO lt_error.
-        ENDIF.
-        APPEND lv_key TO lt_dup.
-        APPEND CORRESPONDING #( ls_val ) TO lt_create REFERENCE INTO DATA(lr_new).
-        lr_new->%cid      = |ROW{ lv_row }|.
-        lr_new->%is_draft = if_abap_behv=>mk-off.
-      ENDLOOP.
+          DATA(ls_val) = VALUE zr_cmsm_map(
+                           MapKind      = to_upper( condense( ls_row-mapkind ) )
+                           SrcSysId     = to_upper( condense( ls_row-srcsysid ) )
+                           AsisType     = to_upper( condense( ls_row-asistype ) )
+                           AsisName     = to_upper( condense( ls_row-asisname ) )
+                           TgtSysId     = to_upper( condense( ls_row-tgtsysid ) )
+                           TobeType     = to_upper( condense( ls_row-tobetype ) )
+                           TobeName     = to_upper( condense( ls_row-tobename ) )
+                           UiKind       = to_upper( condense( ls_row-uikind ) )
+                           FioriAppId   = ls_row-fioriappid
+                           SemObjAction = ls_row-semobjaction
+                           ReactApp     = ls_row-reactapp
+                           UiUri        = ls_row-uiuri
+                           SapModule    = to_upper( condense( ls_row-sapmodule ) )
+                           Description  = ls_row-description
+                           OwnerId      = to_upper( condense( ls_row-ownerid ) )
+                           ObjCreator   = ls_row-objcreator
+                           ReqId        = to_upper( condense( ls_row-reqid ) ) ).
+          " 구분을 비우면 As-Is 가 있으면 매핑, 없으면 신규로 본다 (찾을 때·만들 때 같게)
+          IF ls_val-MapKind IS INITIAL.
+            ls_val-MapKind = COND #( WHEN ls_val-AsisName IS INITIAL THEN gc_kind-new ELSE gc_kind-mapping ).
+          ENDIF.
+
+          CLEAR ls_target.
+          IF lv_pass = 1.
+            " ① 6개 키가 모두 같은 저장된 매핑 — 없으면 2번째에서 처리
+            LOOP AT lt_saved INTO DATA(ls_saved)
+                 WHERE MapKind  = ls_val-MapKind  AND SrcSysId = ls_val-SrcSysId
+                   AND AsisType = ls_val-AsisType AND AsisName = ls_val-AsisName
+                   AND TobeType = ls_val-TobeType AND TobeName = ls_val-TobeName.
+              ls_target = ls_saved.
+              EXIT.
+            ENDLOOP.
+            IF ls_target IS INITIAL.
+              CONTINUE.
+            ENDIF.
+            INSERT lv_row INTO TABLE lt_done.
+
+          ELSEIF ls_val-AsisName IS NOT INITIAL.
+            " ② 같은 As-Is(소스 시스템·유형·이름)의 매핑 (신규 매핑은 ①로만 찾는다)
+            CLEAR: lv_total, lv_free, ls_cand.
+            LOOP AT lt_saved INTO ls_saved
+                 WHERE SrcSysId = ls_val-SrcSysId
+                   AND AsisType = ls_val-AsisType
+                   AND AsisName = ls_val-AsisName.
+              lv_total += 1.
+              IF NOT line_exists( lt_used[ table_line = ls_saved-MapUuid ] ).
+                lv_free += 1.
+                ls_cand = ls_saved.
+              ENDIF.
+            ENDLOOP.
+
+            IF lv_total = 1 AND lv_free = 1.
+              ls_target = ls_cand.                                 " 1:1 → 그 건 수정 (To-Be 를 적었으면 To-Be 도 바뀜)
+            ELSEIF lv_total >= 1 AND ls_val-TobeName IS INITIAL.
+              APPEND |{ lv_row }행: 같은 As-Is({ ls_val-AsisName })의 매핑이 여러 건이라 To-Be 유형·오브젝트까지 적어야 합니다| TO lt_error.
+              CONTINUE.
+            ENDIF.
+            " 그 밖(1:N 에 새 To-Be, 이 파일에서 같은 As-Is 둘째 줄) → 아래에서 생성
+          ENDIF.
+
+          " 수정 — 엑셀에 값이 있는 칸만, 구분은 기존 그대로
+          IF ls_target IS NOT INITIAL.
+            IF line_exists( lt_used[ table_line = ls_target-MapUuid ] ).
+              APPEND |{ lv_row }행: 위쪽 행과 같은 매핑입니다 ({ ls_val-AsisName } → { ls_val-TobeName })| TO lt_error.
+              CONTINUE.
+            ENDIF.
+            INSERT ls_target-MapUuid INTO TABLE lt_used.
+            ls_val-MapKind = ls_target-MapKind.
+            APPEND CORRESPONDING #( ls_val ) TO lt_update REFERENCE INTO DATA(lr_upd).
+            lr_upd->MapUuid   = ls_target-MapUuid.
+            lr_upd->%is_draft = if_abap_behv=>mk-off.
+            CONTINUE.
+          ENDIF.
+
+          " 생성 (2번째에만 온다) — 이 파일에서 같은 매핑(6개 키)을 두 번 만들면 에러
+          IF line_exists( lt_create[ MapKind  = ls_val-MapKind  SrcSysId = ls_val-SrcSysId
+                                     AsisType = ls_val-AsisType AsisName = ls_val-AsisName
+                                     TobeType = ls_val-TobeType TobeName = ls_val-TobeName ] ).
+            APPEND |{ lv_row }행: 위쪽 행과 같은 매핑입니다 ({ ls_val-AsisName } → { ls_val-TobeName })| TO lt_error.
+            CONTINUE.
+          ENDIF.
+          APPEND CORRESPONDING #( ls_val ) TO lt_create REFERENCE INTO DATA(lr_new).
+          lr_new->%cid      = |ROW{ lv_row }|.
+          lr_new->%is_draft = if_abap_behv=>mk-off.
+        ENDLOOP.
+
+      ENDDO.
 
       IF lt_create IS INITIAL AND lt_update IS INITIAL AND lt_error IS INITIAL.
         APPEND `올릴 데이터가 없습니다 (3행부터 적습니다).` TO lt_error.

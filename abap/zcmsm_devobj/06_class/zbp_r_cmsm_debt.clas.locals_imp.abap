@@ -478,8 +478,15 @@ CLASS lhc_techdebt IMPLEMENTATION.
         lt_range = VALUE #( ( sign = 'I' option = 'EQ' low = 'SRVB' ) ).
       WHEN `TCODE`.
         lt_range = VALUE #( ( sign = 'I' option = 'EQ' low = 'TRAN' ) ).
+      WHEN `FM` OR `RFC`.
+        " 함수 모듈은 TADIR 에 개별로 없다 → 래퍼 ZI_CMSM_FuncMod (TFDIR, Z·Y 만). 이름만 확인 (FM·RFC 구분은 안 봄)
+        rv_exists = abap_false.
+        SELECT SINGLE @abap_true FROM zi_cmsm_funcmod
+          WHERE FuncName = @lv_name
+          INTO @rv_exists.
+        RETURN.
       WHEN OTHERS.
-        " FM·RFC·PROXY: 오브젝트 디렉터리 이름으로는 확인할 수 없어 통과
+        " PROXY: 오브젝트 디렉터리 이름으로는 확인할 수 없어 통과
         RETURN.
     ENDCASE.
 

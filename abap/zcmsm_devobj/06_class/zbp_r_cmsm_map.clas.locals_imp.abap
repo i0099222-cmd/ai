@@ -233,10 +233,19 @@ CLASS lhc_mapping IMPLEMENTATION.
               CONTINUE.
             ENDIF.
             INSERT ls_target-MapUuid INTO TABLE lt_used.
-            ls_val-MapKind = ls_target-MapKind.
             APPEND CORRESPONDING #( ls_val ) TO lt_update REFERENCE INTO DATA(lr_upd).
             lr_upd->MapUuid   = ls_target-MapUuid.
             lr_upd->%is_draft = if_abap_behv=>mk-off.
+            " 키 칸은 바뀌는 것만 넘긴다. 같은 값이라도 넘기면 '키 칸이 바뀜'으로 보고 저장할 때 중복 검증이 다시 돈다
+            "   (화면에서 설명만 고칠 땐 안 도는 검증). 구분·As-Is 는 같은 건으로 찾았으니 그대로 (구분은 기존 값 유지)
+            "   To-Be 는 As-Is 만 있던 매핑에 채울 때만 넘어간다
+            CLEAR: lr_upd->MapKind, lr_upd->SrcSysId, lr_upd->AsisType, lr_upd->AsisName.
+            IF lr_upd->TobeType = ls_target-TobeType.
+              CLEAR lr_upd->TobeType.
+            ENDIF.
+            IF lr_upd->TobeName = ls_target-TobeName.
+              CLEAR lr_upd->TobeName.
+            ENDIF.
             CONTINUE.
           ENDIF.
 

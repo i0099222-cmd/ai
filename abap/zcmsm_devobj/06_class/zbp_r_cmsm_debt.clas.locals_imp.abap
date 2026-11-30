@@ -178,6 +178,9 @@ CLASS lhc_techdebt IMPLEMENTATION.
           APPEND CORRESPONDING #( ls_val ) TO lt_update REFERENCE INTO DATA(lr_upd).
           lr_upd->DebtUuid  = ls_target-DebtUuid.
           lr_upd->%is_draft = if_abap_behv=>mk-off.
+          " 키 칸은 안 넘긴다 — 같은 건으로 찾았으니 값이 같다. 같은 값이라도 넘기면 '키 칸이 바뀜'으로 보고
+          "   저장할 때 중복 검증이 다시 돈다 (화면에서 설명만 고칠 땐 안 도는 검증)
+          CLEAR: lr_upd->ObjType, lr_upd->DevObj.
           CONTINUE.
         ENDIF.
 

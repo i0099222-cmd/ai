@@ -85,7 +85,7 @@ CLASS lhc_mapping IMPLEMENTATION.
     "     ① 6개 키(구분·소스 시스템·As-Is 유형·As-Is·To-Be 유형·To-Be)가 모두 같은 매핑 → 그 건의 나머지 칸 수정
     "     ② 없으면 같은 As-Is(소스 시스템·유형·이름)의 매핑으로
     "        To-Be 를 적었으면 To-Be 가 빈(As-Is 만 있는) 매핑에 채움, 없으면 새 매핑 (A→X 가 있는데 A→Y 면 1:N 생성)
-    "        To-Be 를 비웠으면 같은 As-Is 매핑이 한 건일 때 그 건 수정, 여러 건이면 에러
+    "        To-Be 를 비웠는데 이 As-Is 가 이미 To-Be 까지 매핑돼 있으면 에러 (A→X 가 있는데 A 만 올림)
     "     ③ 그 밖 → 생성. 신규(As-Is 없음)는 ①로만 찾는다. 기존 매핑의 To-Be 를 바꾸는 건 화면에서
     "     ①에 맞는 행을 먼저 다 처리하고 ②·③을 한다 (행 순서와 상관없이 같은 결과)
     "   수정은 엑셀에 값이 있는 칸만 (UPDATE SET FIELDS — 빈 칸은 그대로, 구분은 기존 그대로)
@@ -121,7 +121,7 @@ CLASS lhc_mapping IMPLEMENTATION.
     DATA lt_done   TYPE SORTED TABLE OF i WITH UNIQUE KEY table_line.                " 1번째에 처리한 엑셀 행
     DATA ls_target TYPE zr_cmsm_map.
     DATA ls_cand   TYPE zr_cmsm_map.
-    DATA lv_total  TYPE i.
+    DATA lv_mapped TYPE i.
     DATA lv_free   TYPE i.
 
     DATA(ls_key) = keys[ 1 ].
@@ -195,35 +195,31 @@ CLASS lhc_mapping IMPLEMENTATION.
 
           ELSEIF ls_val-AsisName IS NOT INITIAL.
             " ② 같은 As-Is(소스 시스템·유형·이름)의 매핑 (신규 매핑은 ①로만 찾는다)
-            "    To-Be 를 적었으면: To-Be 가 빈(As-Is 만 있는) 매핑에 채운다. 없으면 새 매핑 (1:N)
-            "    To-Be 를 비웠으면: 같은 As-Is 매핑이 딱 한 건이면 그 건의 나머지 칸 수정. 여러 건이면 에러
-            CLEAR: lv_total, lv_free, ls_cand.
+            "    To-Be 까지 매핑된 건 / As-Is 만 있는 건(이 파일에서 아직 안 쓴)을 따로 센다
+            CLEAR: lv_mapped, lv_free, ls_cand.
             LOOP AT lt_saved INTO ls_saved
                  WHERE SrcSysId = ls_val-SrcSysId
                    AND AsisType = ls_val-AsisType
                    AND AsisName = ls_val-AsisName.
-              lv_total += 1.
-              IF NOT line_exists( lt_used[ table_line = ls_saved-MapUuid ] )
-                 AND ( ls_val-TobeName IS INITIAL OR ls_saved-TobeName IS INITIAL ).
+              IF ls_saved-TobeName IS NOT INITIAL.
+                lv_mapped += 1.
+              ELSEIF NOT line_exists( lt_used[ table_line = ls_saved-MapUuid ] ).
                 lv_free += 1.
                 ls_cand = ls_saved.
               ENDIF.
             ENDLOOP.
 
-            IF ls_val-TobeName IS NOT INITIAL.
-              IF lv_free = 1.
-                ls_target = ls_cand.                               " As-Is 만 있던 매핑에 To-Be 채움
-              ELSEIF lv_free > 1.
-                APPEND |{ lv_row }행: 같은 As-Is({ ls_val-AsisName })로 To-Be 가 빈 매핑이 여러 건입니다 (구분·To-Be 유형 확인)| TO lt_error.
-                CONTINUE.
-              ENDIF.
-              " lv_free = 0 → 아래에서 새 매핑 (1:N)
-            ELSEIF lv_total = 1 AND lv_free = 1.
-              ls_target = ls_cand.                                 " 그 As-Is 매핑 한 건의 나머지 칸 수정
-            ELSEIF lv_total >= 1.
-              APPEND |{ lv_row }행: 같은 As-Is({ ls_val-AsisName })의 매핑이 여러 건이라 To-Be 유형·오브젝트까지 적어야 합니다| TO lt_error.
+            IF ls_val-TobeName IS INITIAL AND lv_mapped > 0.
+              " As-Is 만 적었는데 이 As-Is 는 이미 To-Be 가 매핑돼 있다 — 어느 걸 고칠지, 새로 만들지 모른다
+              APPEND |{ lv_row }행: As-Is({ ls_val-AsisName })는 이미 To-Be 가 매핑돼 있습니다 (그 매핑을 고치려면 To-Be 유형·To-Be 까지 적습니다)| TO lt_error.
+              CONTINUE.
+            ELSEIF lv_free = 1.
+              ls_target = ls_cand.                                 " As-Is 만 있는 매핑 → 그 건 수정 (To-Be 를 적었으면 채움)
+            ELSEIF lv_free > 1.
+              APPEND |{ lv_row }행: 같은 As-Is({ ls_val-AsisName })로 To-Be 가 빈 매핑이 여러 건입니다 (구분·To-Be 유형 확인)| TO lt_error.
               CONTINUE.
             ENDIF.
+            " 그 밖 → 아래에서 생성 (처음 보는 As-Is, 1:N 에 새 To-Be)
           ENDIF.
 
           " 수정 — 엑셀에 값이 있는 칸만, 구분은 기존 그대로

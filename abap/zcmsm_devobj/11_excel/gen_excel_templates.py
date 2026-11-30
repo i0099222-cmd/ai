@@ -99,7 +99,7 @@ TABS = [
            '이미 있는 매핑 찾기: ① 구분·소스 시스템·As-Is 유형·As-Is·To-Be 유형·To-Be가 모두 같은 매핑 → 나머지 칸(설명·담당자·UI 정보 등) 수정',
            '② As-Is만 있는(To-Be가 빈) 매핑에 To-Be 채우기: 소스 시스템·As-Is 유형·As-Is를 같게 하고 To-Be를 적어 올린다',
            '③ To-Be가 이미 있는 매핑과 As-Is만 같고 To-Be가 다르면 새 매핑(한 줄 더, As-Is 하나 → To-Be 여러 개). 기존 매핑의 To-Be를 바꾸는 건 화면에서',
-           '④ To-Be를 비우고 올리면 같은 As-Is 매핑이 한 건일 때 그 건 수정, 여러 건(1:N)이면 그 줄은 에러 (To-Be까지 적는다)',
+           '④ To-Be를 비우고 올렸는데 그 As-Is가 이미 To-Be까지 매핑돼 있으면 그 줄은 에러 (그 매핑을 고치려면 To-Be 유형·To-Be까지 적는다)',
            '같은 매핑을 파일에 두 번 적으면 그 줄은 에러',
            'To-Be 유형이 TCODE가 아니면 UI 칸(UI 종류·앱 ID·Semantic Object-Action·React 앱·URI)은 비운다'],
   ),

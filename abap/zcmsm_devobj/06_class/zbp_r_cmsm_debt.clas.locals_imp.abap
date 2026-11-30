@@ -86,7 +86,7 @@ CLASS lhc_techdebt IMPLEMENTATION.
     " 엑셀 업로드 — 템플릿 '업로드' 시트 (1행 컬럼명, 2행 필드명, 3행부터 데이터)
     "   DRM 풀기 → itab 변환 → 행마다 '있으면 수정, 없으면 생성' → 에러가 하나라도 있으면 한 건도 안 올림
     "   같은 건 찾기: 오브젝트 유형 + 개발 오브젝트 (저장된 것을 SELECT 해 두고 칸 단위로 비교. 오브젝트 유형을 비우면 개발 오브젝트만으로)
-    "   수정은 엑셀에 값이 있는 칸만 (UPDATE SET FIELDS — 빈 칸은 그대로). 업무담당자만 수정 가능 (화면과 같은 규칙)
+    "   수정은 엑셀에 값이 있는 칸만 (빈 칸은 저장된 값으로 채워서 UPDATE FIELDS — 결과적으로 그대로). 업무담당자만 수정 가능 (화면과 같은 규칙)
     "   필수·코드값 등 나머지는 저장할 때 BO 검증이 막는다
 
     " 엑셀 한 줄 = 템플릿 칸 순서 그대로 (debtcat 부채 구분은 BO 에 필드가 생기면 CREATE 에도 넣는다)
@@ -126,7 +126,8 @@ CLASS lhc_techdebt IMPLEMENTATION.
 
     IF lt_error IS INITIAL.
       " 2) 저장된 것 — 수정할 건 찾기용
-      SELECT DebtUuid, ObjType, DevObj, BizOwner
+      SELECT DebtUuid, ObjType, DevObj, SapModule, DevId, WrapType, SysId, DebtDesc, DebtLevel,
+             ImproveStatus, DebtReason, BizOwner
         FROM zi_cmsm_debt
         INTO CORRESPONDING FIELDS OF TABLE @lt_saved.
       DATA(lv_user) = cl_abap_context_info=>get_user_technical_name( ).
@@ -175,12 +176,21 @@ CLASS lhc_techdebt IMPLEMENTATION.
             APPEND |{ lv_row }행: 업무담당자({ ls_target-BizOwner })만 수정할 수 있습니다 ({ ls_val-DevObj })| TO lt_error.
             CONTINUE.
           ENDIF.
-          APPEND CORRESPONDING #( ls_val ) TO lt_update REFERENCE INTO DATA(lr_upd).
-          lr_upd->DebtUuid  = ls_target-DebtUuid.
+          " 엑셀 빈 칸은 저장된 값으로 채운다 — UPDATE FIELDS 는 나열한 칸을 값이 비어도 다 덮어쓰기 때문
+          "   (같은 순서의 같은 구조라 칸 번호로 하나씩: 엑셀 값이 있으면 엑셀 값, 없으면 저장된 값)
+          DATA(ls_new) = ls_target.
+          DO.
+            ASSIGN COMPONENT sy-index OF STRUCTURE ls_val TO FIELD-SYMBOL(<lv_excel>).
+            IF sy-subrc <> 0.
+              EXIT.
+            ENDIF.
+            IF <lv_excel> IS NOT INITIAL.
+              ASSIGN COMPONENT sy-index OF STRUCTURE ls_new TO FIELD-SYMBOL(<lv_new>).
+              <lv_new> = <lv_excel>.
+            ENDIF.
+          ENDDO.
+          APPEND CORRESPONDING #( ls_new ) TO lt_update REFERENCE INTO DATA(lr_upd).
           lr_upd->%is_draft = if_abap_behv=>mk-off.
-          " 키 칸은 안 넘긴다 — 같은 건으로 찾았으니 값이 같다. 같은 값이라도 넘기면 '키 칸이 바뀜'으로 보고
-          "   저장할 때 중복 검증이 다시 돈다 (화면에서 설명만 고칠 땐 안 도는 검증)
-          CLEAR: lr_upd->ObjType, lr_upd->DevObj.
           CONTINUE.
         ENDIF.
 
@@ -215,7 +225,7 @@ CLASS lhc_techdebt IMPLEMENTATION.
     MODIFY ENTITIES OF zr_cmsm_debt IN LOCAL MODE
       ENTITY TechDebt
         CREATE FIELDS ( SapModule DevId ObjType DevObj WrapType SysId DebtDesc DebtLevel ImproveStatus DebtReason BizOwner ) WITH lt_create
-        UPDATE SET FIELDS WITH lt_update                 " 수정: 값이 있는 칸만 (빈 칸은 그대로)
+        UPDATE FIELDS ( SapModule DevId WrapType SysId DebtDesc DebtLevel ImproveStatus DebtReason BizOwner ) WITH lt_update   " 빈 칸은 저장된 값으로 채웠다. 오브젝트 유형·개발 오브젝트는 목록에 없어서 안 바뀜
       FAILED failed
       REPORTED reported.
 

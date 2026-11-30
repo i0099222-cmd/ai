@@ -88,7 +88,7 @@ CLASS lhc_mapping IMPLEMENTATION.
     "        To-Be 를 비웠는데 이 As-Is 가 이미 To-Be 까지 매핑돼 있으면 에러 (A→X 가 있는데 A 만 올림)
     "     ③ 그 밖 → 생성. 신규(As-Is 없음)는 ①로만 찾는다. 기존 매핑의 To-Be 를 바꾸는 건 화면에서
     "     ①에 맞는 행을 먼저 다 처리하고 ②·③을 한다 (행 순서와 상관없이 같은 결과)
-    "   수정은 엑셀에 값이 있는 칸만 (UPDATE SET FIELDS — 빈 칸은 그대로, 구분은 기존 그대로)
+    "   수정은 엑셀에 값이 있는 칸만 (빈 칸은 저장된 값으로 채워서 UPDATE FIELDS — 결과적으로 그대로). 구분·As-Is 는 안 바꾼다
     "   필수·코드값 등 나머지는 저장할 때 BO 검증이 막는다
 
     " 엑셀 한 줄 = 템플릿 칸 순서 그대로
@@ -137,7 +137,8 @@ CLASS lhc_mapping IMPLEMENTATION.
 
     IF lt_error IS INITIAL.
       " 2) 저장된 매핑 — 수정할 건 찾기용
-      SELECT MapUuid, MapKind, SrcSysId, AsisType, AsisName, TobeType, TobeName
+      SELECT MapUuid, MapKind, SrcSysId, AsisType, AsisName, TgtSysId, TobeType, TobeName, UiKind, FioriAppId,
+             SemObjAction, ReactApp, UiUri, SapModule, Description, OwnerId, ObjCreator, ReqId
         FROM zi_cmsm_map
         INTO CORRESPONDING FIELDS OF TABLE @lt_saved.
 
@@ -229,19 +230,21 @@ CLASS lhc_mapping IMPLEMENTATION.
               CONTINUE.
             ENDIF.
             INSERT ls_target-MapUuid INTO TABLE lt_used.
-            APPEND CORRESPONDING #( ls_val ) TO lt_update REFERENCE INTO DATA(lr_upd).
-            lr_upd->MapUuid   = ls_target-MapUuid.
+            " 엑셀 빈 칸은 저장된 값으로 채운다 — UPDATE FIELDS 는 나열한 칸을 값이 비어도 다 덮어쓰기 때문
+            "   (같은 순서의 같은 구조라 칸 번호로 하나씩: 엑셀 값이 있으면 엑셀 값, 없으면 저장된 값)
+            DATA(ls_new) = ls_target.
+            DO.
+              ASSIGN COMPONENT sy-index OF STRUCTURE ls_val TO FIELD-SYMBOL(<lv_excel>).
+              IF sy-subrc <> 0.
+                EXIT.
+              ENDIF.
+              IF <lv_excel> IS NOT INITIAL.
+                ASSIGN COMPONENT sy-index OF STRUCTURE ls_new TO FIELD-SYMBOL(<lv_new>).
+                <lv_new> = <lv_excel>.
+              ENDIF.
+            ENDDO.
+            APPEND CORRESPONDING #( ls_new ) TO lt_update REFERENCE INTO DATA(lr_upd).
             lr_upd->%is_draft = if_abap_behv=>mk-off.
-            " 키 칸은 바뀌는 것만 넘긴다. 같은 값이라도 넘기면 '키 칸이 바뀜'으로 보고 저장할 때 중복 검증이 다시 돈다
-            "   (화면에서 설명만 고칠 땐 안 도는 검증). 구분·As-Is 는 같은 건으로 찾았으니 그대로 (구분은 기존 값 유지)
-            "   To-Be 는 As-Is 만 있던 매핑에 채울 때만 넘어간다
-            CLEAR: lr_upd->MapKind, lr_upd->SrcSysId, lr_upd->AsisType, lr_upd->AsisName.
-            IF lr_upd->TobeType = ls_target-TobeType.
-              CLEAR lr_upd->TobeType.
-            ENDIF.
-            IF lr_upd->TobeName = ls_target-TobeName.
-              CLEAR lr_upd->TobeName.
-            ENDIF.
             CONTINUE.
           ENDIF.
 
@@ -277,12 +280,14 @@ CLASS lhc_mapping IMPLEMENTATION.
 
     " 등록 (드래프트 없이 바로 활성 데이터). 채번·기본값·저장 검증은 BO 그대로
     "   성공 메시지는 여기서 안 띄운다: 이 시점엔 저장 검증 전이라, 검증에 걸리면 성공·실패가 같이 나온다
-    "   수정 행: 값이 있는 칸만 (UPDATE SET FIELDS — 빈 칸은 기존 값 그대로). 편집 중(초안)인 매핑이면 잠금 에러로 막힌다
+    "   수정 행: 나열한 칸을 다 넘긴다 (빈 칸은 위에서 저장된 값으로 채움). 구분·소스 시스템·As-Is 는 목록에 없어서 안 바뀜
+    "   편집 중(초안)인 매핑이면 잠금 에러로 막힌다
     MODIFY ENTITIES OF zr_cmsm_map IN LOCAL MODE
       ENTITY Mapping
         CREATE FIELDS ( MapKind SrcSysId AsisType AsisName TgtSysId TobeType TobeName UiKind FioriAppId SemObjAction ReactApp UiUri
                        SapModule Description OwnerId ObjCreator ReqId ) WITH lt_create
-        UPDATE SET FIELDS WITH lt_update
+        UPDATE FIELDS ( TgtSysId TobeType TobeName UiKind FioriAppId SemObjAction ReactApp UiUri
+                        SapModule Description OwnerId ObjCreator ReqId ) WITH lt_update
       FAILED failed
       REPORTED reported.
 

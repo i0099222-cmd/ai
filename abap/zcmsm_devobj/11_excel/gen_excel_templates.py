@@ -81,7 +81,7 @@ TABS = [
       ('As-Is 오브젝트', 'AsisName', 'C', '대문자 80자', '구분 = M·C면 필수. M이면 ECC 쪽, C면 같은 시스템의 As-Is 모듈 오브젝트 이름', 'Z_FI_POST_DOCUMENT', None, 80),
       ('As-Is 모듈', 'AsisModule', 'C', '코드', '구분 = C면 필수(To-Be 모듈과 달라야 함), M이면 선택, N이면 비운다. ' + codes_text('MODULE'), 'FI', 'MODULE', None),
       ('타겟 시스템', 'TgtSysId', '', '시스템 ID 8자', 'To-Be를 만든 시스템. 구분 = C면 비워도 소스 시스템과 같게 저장', 'S4D', None, 8),
-      ('To-Be 유형', 'TobeType', 'Y', '코드', codes_text('TOBE_TYPE') + '. VH·Service Binding은 각자 탭에 올린다', 'CLASS', 'TOBE_TYPE', None),
+      ('To-Be 유형', 'TobeType', 'Y', '코드', codes_text('TOBE_TYPE') + '. VH·Service Binding은 각자 탭에 올린다. 구분 = C면 To-Be 칸 셋(유형·오브젝트·모듈)은 선택 (As-Is만 먼저 등록 가능, To-Be 오브젝트를 적으면 유형·모듈 필수)', 'CLASS', 'TOBE_TYPE', None),
       ('To-Be 오브젝트', 'TobeName', 'Y', '대문자 80자', 'S/4 쪽 오브젝트 이름. Action은 BO.ACTION 형태', 'ZCL_FI_POST_DOCUMENT', None, 80),
       ('UI 종류', 'UiKind', 'C', '코드', 'To-Be 유형 = TCODE면 필수, 아니면 비운다. ' + codes_text('UI_KIND'), '', 'UI_KIND', None),
       ('Fiori 앱 ID', 'FioriAppId', '', '텍스트 120자', 'UI 종류 = F일 때만', '', None, 120),
@@ -102,7 +102,8 @@ TABS = [
            '③ To-Be가 이미 있는 매핑과 As-Is만 같고 To-Be가 다르면 새 매핑(한 줄 더, As-Is 하나 → To-Be 여러 개). 기존 매핑의 To-Be를 바꾸는 건 화면에서',
            '④ To-Be를 비우고 올렸는데 그 As-Is가 이미 To-Be까지 매핑돼 있으면 그 줄은 에러 (그 매핑을 고치려면 To-Be 유형·To-Be까지 적는다)',
            '같은 매핑을 파일에 두 번 적으면 그 줄은 에러',
-           '구분 C(모듈 대응): 같은 시스템에서 As-Is 모듈 오브젝트(예: MM의 ZTABL) → 대응하는 다른 모듈 오브젝트(예: FI의 ZTABL). As-Is 모듈 필수, 타겟 시스템은 소스 시스템과 같게 저장',
+           '구분 C(모듈 대응): 같은 시스템에서 As-Is 모듈 오브젝트(예: MM의 ZTABL) → 대응하는 다른 모듈 오브젝트(예: FI의 ZTABL). As-Is 모듈 필수, 타겟 시스템은 소스 시스템과 같게 저장. To-Be는 선택 (As-Is만 먼저 등록)',
+           '대응 모듈 담당자: 매핑 목록에서 As-Is 줄을 골라 \'업로드 양식 다운로드\' → To-Be 모듈·유형·오브젝트만 적어 업로드 (As-Is만 있던 줄이 채워지고, 이미 채워진 줄이면 새 줄 1:N)',
            'To-Be 유형이 TCODE가 아니면 UI 칸(UI 종류·앱 ID·Semantic Object-Action·React 앱·URI)은 비운다'],
   ),
   dict(

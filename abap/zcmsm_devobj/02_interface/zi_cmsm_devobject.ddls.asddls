@@ -56,6 +56,8 @@ define view entity ZI_CMSM_DevObject
       @EndUserText.label: '최종 변경 일시'
       LastChangedAt
 }
+where
+  TobeName <> ''      // As-Is 만 있는 매핑(모듈 대응에서 To-Be 를 아직 안 채운 것)은 To-Be 줄 없음
 union all select from ZI_CMSM_Map
 {
   key MapUuid                                   as SourceUuid,

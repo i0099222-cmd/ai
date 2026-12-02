@@ -6,7 +6,7 @@
     (구분 = 신규면 As-Is 칸이 잠기는 것도 그대로)
   - 필수 별표(*)는 이 방식에선 자동이 아니라 라벨의 required 로 직접 단다:
     As-Is 시스템·유형·오브젝트 = 편집 중이고 구분이 신규(N)가 아닐 때, As-Is 모듈 = 편집 중이고 구분이 모듈 대응(C)일 때,
-    To-Be 모듈·유형·오브젝트 = 편집 중일 때 항상
+    To-Be 모듈·유형·오브젝트 = 편집 중이고 구분이 모듈 대응(C)이 아닐 때 (C 는 As-Is 만 먼저 등록할 수 있어 선택)
   - 모듈 대응(C)은 같은 시스템이라 To-Be 시스템은 잠기고 As-Is 시스템과 같게 저장된다
   - 위치: webapp/ext/fragment/Mapping.fragment.xml  /  manifest template: "<앱 ID>.ext.fragment.Mapping"
 -->
@@ -44,15 +44,15 @@
       <macros:Field id="mapTobeSysField" metaPath="TgtSysId"/>
 
       <Label id="mapTobeModuleLabel" text="모듈" class="sapUiSmallMarginTop"
-             required="{ui>/isEditable}"/>
+             required="{= ${ui>/isEditable} === true &amp;&amp; ${MapKind} !== 'C' }"/>
       <macros:Field id="mapTobeModuleField" metaPath="SapModule"/>
 
       <Label id="mapTobeTypeLabel" text="유형" class="sapUiSmallMarginTop"
-             required="{ui>/isEditable}"/>
+             required="{= ${ui>/isEditable} === true &amp;&amp; ${MapKind} !== 'C' }"/>
       <macros:Field id="mapTobeTypeField" metaPath="TobeType"/>
 
       <Label id="mapTobeNameLabel" text="오브젝트" class="sapUiSmallMarginTop"
-             required="{ui>/isEditable}"/>
+             required="{= ${ui>/isEditable} === true &amp;&amp; ${MapKind} !== 'C' }"/>
       <macros:Field id="mapTobeNameField" metaPath="TobeName"/>
     </VBox>
 

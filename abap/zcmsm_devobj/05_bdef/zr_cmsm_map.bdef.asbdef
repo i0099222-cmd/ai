@@ -26,18 +26,19 @@ authorization master ( global )
       MapUuid;
 
   field ( mandatory )
-      MapKind,
-      TobeType,
-      TobeName,
-      SapModule;
+      MapKind;
 
-  // 구분이 신규면 As-Is 잠금 / 모듈 대응이면 As-Is 모듈 필수·To-Be 시스템 잠금(= As-Is 시스템) / To-Be가 T-code일 때만 UI / UI 종류별로 입력칸
+  // 구분이 신규면 As-Is 잠금 / 모듈 대응이면 As-Is 모듈 필수·To-Be 시스템 잠금(= As-Is 시스템)·To-Be 선택(As-Is 만 먼저 등록)
+  // To-Be가 T-code일 때만 UI / UI 종류별로 입력칸
   field ( features : instance )
       SrcSysId,
       AsisType,
       AsisName,
       AsisModule,
       TgtSysId,
+      TobeType,
+      TobeName,
+      SapModule,
       UiKind,
       UiUri,
       FioriAppId,
@@ -62,7 +63,8 @@ authorization master ( global )
   side effects
   {
     field MapKind  affects field SrcSysId, field AsisType, field AsisName, field AsisModule, field TgtSysId,
-                           permissions ( field SrcSysId, field AsisType, field AsisName, field AsisModule, field TgtSysId );
+                           permissions ( field SrcSysId, field AsisType, field AsisName, field AsisModule, field TgtSysId,
+                                         field TobeType, field TobeName, field SapModule );
     field SrcSysId affects field TgtSysId;
     field TobeType affects field UiKind, field UiUri, field FioriAppId, field SemObjAction, field ReactApp,
                            permissions ( field UiKind, field UiUri, field FioriAppId, field SemObjAction, field ReactApp );

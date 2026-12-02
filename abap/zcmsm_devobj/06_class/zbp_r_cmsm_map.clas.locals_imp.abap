@@ -16,6 +16,7 @@ ENDCLASS.
 "!   구분 모듈 대응(C): 같은 시스템 안에서 As-Is 모듈의 오브젝트 → 대응하는 다른 모듈 오브젝트
 "!     As-Is 처럼 소스 시스템·유형·오브젝트 필수 + As-Is 모듈 필수, As-Is 모듈 ≠ To-Be 모듈
 "!     To-Be 시스템은 잠그고 소스 시스템과 같게 채운다
+"!     To-Be 는 선택 — 한 모듈이 As-Is 만 먼저 등록하고, 대응 모듈 담당자가 나중에 채운다 (To-Be 오브젝트를 적으면 유형·모듈 필수)
 "!   모듈: As-Is 모듈(AsisModule, M 이면 선택) / To-Be 모듈(SapModule, 항상 필수)
 "!   To-Be 유형 T-code: UI 종류 필수, 그 외: UI 필드 전부 잠금(값 비움)
 "!     Fiori  : Semantic Object-Action 필수, Fiori 앱 ID·URI 선택
@@ -332,6 +333,9 @@ CLASS lhc_mapping IMPLEMENTATION.
       DATA(lv_asis_fc) = COND #( WHEN lv_asis = abap_true
                                  THEN if_abap_behv=>fc-f-mandatory
                                  ELSE if_abap_behv=>fc-f-read_only ).
+      DATA(lv_tobe_fc) = COND #( WHEN ls_map-MapKind = gc_kind-module
+                                 THEN if_abap_behv=>fc-f-unrestricted
+                                 ELSE if_abap_behv=>fc-f-mandatory ).
 
       APPEND VALUE #(
         %tky                = ls_map-%tky
@@ -348,6 +352,10 @@ CLASS lhc_mapping IMPLEMENTATION.
         %field-TgtSysId     = COND #( WHEN ls_map-MapKind = gc_kind-module
                                       THEN if_abap_behv=>fc-f-read_only
                                       ELSE if_abap_behv=>fc-f-unrestricted )
+        " To-Be 유형·오브젝트·모듈: 모듈 대응은 선택 (As-Is 만 먼저 등록), 그 외 필수
+        %field-TobeType     = lv_tobe_fc
+        %field-TobeName     = lv_tobe_fc
+        %field-SapModule    = lv_tobe_fc
         %field-UiKind       = COND #( WHEN lv_tcode = abap_true
                                       THEN if_abap_behv=>fc-f-mandatory
                                       ELSE if_abap_behv=>fc-f-read_only )
@@ -516,14 +524,17 @@ CLASS lhc_mapping IMPLEMENTATION.
       IF ls_map-MapKind IS INITIAL.
         APPEND VALUE #( field = `MAPKIND`   text = `구분을 선택하세요.` ) TO lt_missing.
       ENDIF.
-      IF ls_map-TobeType IS INITIAL.
-        APPEND VALUE #( field = `TOBETYPE`  text = `To-Be 유형을 선택하세요.` ) TO lt_missing.
-      ENDIF.
-      IF ls_map-TobeName IS INITIAL.
-        APPEND VALUE #( field = `TOBENAME`  text = `To-Be 오브젝트를 입력하세요.` ) TO lt_missing.
-      ENDIF.
-      IF ls_map-SapModule IS INITIAL.
-        APPEND VALUE #( field = `SAPMODULE` text = `To-Be 모듈을 선택하세요.` ) TO lt_missing.
+      " To-Be: 모듈 대응은 As-Is 만 먼저 등록할 수 있다 — To-Be 오브젝트를 적었을 때만 유형·모듈 필수
+      IF ls_map-MapKind <> gc_kind-module OR ls_map-TobeName IS NOT INITIAL.
+        IF ls_map-TobeType IS INITIAL.
+          APPEND VALUE #( field = `TOBETYPE`  text = `To-Be 유형을 선택하세요.` ) TO lt_missing.
+        ENDIF.
+        IF ls_map-TobeName IS INITIAL.
+          APPEND VALUE #( field = `TOBENAME`  text = `To-Be 오브젝트를 입력하세요.` ) TO lt_missing.
+        ENDIF.
+        IF ls_map-SapModule IS INITIAL.
+          APPEND VALUE #( field = `SAPMODULE` text = `To-Be 모듈을 선택하세요.` ) TO lt_missing.
+        ENDIF.
       ENDIF.
 
       IF ls_map-MapKind <> gc_kind-new.
@@ -542,7 +553,7 @@ CLASS lhc_mapping IMPLEMENTATION.
       IF ls_map-MapKind = gc_kind-module.
         IF ls_map-AsisModule IS INITIAL.
           APPEND VALUE #( field = `ASISMODULE` text = `모듈 대응이면 As-Is 모듈을 선택하세요.` ) TO lt_missing.
-        ELSEIF ls_map-AsisModule = ls_map-SapModule.
+        ELSEIF ls_map-SapModule IS NOT INITIAL AND ls_map-AsisModule = ls_map-SapModule.
           APPEND VALUE #( field = `ASISMODULE` text = `모듈 대응이면 As-Is 모듈과 To-Be 모듈이 달라야 합니다.` ) TO lt_missing.
         ENDIF.
       ENDIF.

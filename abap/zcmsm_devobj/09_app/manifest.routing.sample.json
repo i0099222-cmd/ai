@@ -49,6 +49,17 @@
               "contextPath": "/DevObject",
               "variantManagement": "Page",
               "initialLoad": "Enabled",
+              "controlConfiguration": {
+                "/Mapping/@com.sap.vocabularies.UI.v1.LineItem": {
+                  "actions": {
+                    "DownloadForUpload": {
+                      "press": ".extension.<앱 ID>.ext.controller.MainListExt.downloadMappingForUpload",
+                      "text": "업로드 양식 다운로드",
+                      "requiresSelection": true
+                    }
+                  }
+                }
+              },
               "navigation": {
                 "Request": {
                   "detail": {

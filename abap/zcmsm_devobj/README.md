@@ -514,6 +514,10 @@ As-Is/To-Be(시스템 전환) 매핑은 그대로 두고, 같은 시스템 안�
 - `validateMandatory`: C 면 As-Is 모듈 필수 + To-Be 모듈과 같으면 에러
 - 1:N·구성요소 매핑·엑셀 업로드·중복 검증·통합 조회는 기존 것을 그대로 쓴다. 통합 조회 As-Is 줄의 모듈은 As-Is 모듈 (비었으면 To-Be 모듈 — 예전 데이터) → 모듈 필터로 MM 을 고르면 MM 쪽, FI 를 고르면 FI 쪽 오브젝트가 나온다
 - 엑셀 템플릿 매핑 시트에 'As-Is 모듈' 칸 (As-Is 오브젝트 다음). 칸 순서가 바뀌었으니 예전 템플릿은 쓰지 않는다
+- To-Be는 C 면 선택: 한 모듈(예: MM)이 As-Is 만 먼저 등록하고, 대응 모듈 담당자가 나중에 채운다. To-Be 오브젝트를 적으면 To-Be 유형·모듈 필수 (BDEF 정적 필수에서 기능 제어로 옮김: C 면 선택, 그 외 필수). 통합 조회 To-Be 줄은 To-Be 가 있을 때만 (`where TobeName <> ''`)
+- 대응 모듈 담당자 흐름: 매핑 목록에서 As-Is 줄 선택 → **'업로드 양식 다운로드'** → To-Be 모듈·유형·오브젝트만 적어 '엑셀 업로드'. As-Is 만 있던 줄이면 그 줄이 채워지고, 이미 채워진 줄이면 새 줄(1:N) — 업로드 규칙 ②·③ 그대로
+  - 버튼은 RAP 액션이 아니라 화면 버튼(manifest `controlConfiguration` → `/Mapping/@…LineItem` `actions`, `requiresSelection`) + 목록 컨트롤러 확장 `downloadMappingForUpload`. 선택한 줄 값을 `requestProperty`로 받아 UI5 `sap/ui/export/Spreadsheet`로 업로드 형식(1행 컬럼명, 2행 필드명, 3행부터 코드값, 시트 '업로드') xlsx 를 만든다. Fiori 기본 내보내기는 라벨·텍스트·화면 칸 순서라 그대로 못 올린다
+  - 칸 순서는 업로드 구조(`ty_sheet_data`)·템플릿과 같아야 한다 (`MAP_UPLOAD_COLUMNS`)
 
 ## 엑셀 업로드 템플릿 (`11_excel`)
 

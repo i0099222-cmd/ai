@@ -1,5 +1,7 @@
 @AccessControl.authorizationCheck: #NOT_REQUIRED
 @EndUserText.label: 'As-Is/To-Be 매핑'
+// 구분: M = 매핑(시스템 전환, ECC → S/4), N = 신규(To-Be 만), C = 모듈 대응(같은 시스템에서 As-Is 모듈 오브젝트 → 대응하는 다른 모듈 오브젝트)
+// 모듈: As-Is 모듈(AsisModule)과 To-Be 모듈(SapModule)을 따로 — 모듈 대응이면 As-Is 모듈 필수
 define view entity ZI_CMSM_Map
   as select from ztcmsm00190
 
@@ -10,6 +12,7 @@ define view entity ZI_CMSM_Map
   association [0..1] to ZI_CMSM_ObjTypeVH as _TobeType  on $projection.TobeType  = _TobeType.Value
   association [0..1] to ZI_CMSM_UiKindVH  as _UiKind    on $projection.UiKind    = _UiKind.Value
   association [0..1] to ZI_CMSM_ModuleVH  as _SapModule on $projection.SapModule = _SapModule.Value
+  association [0..1] to ZI_CMSM_ModuleVH  as _AsisModule on $projection.AsisModule = _AsisModule.Value
   association [0..1] to ZI_CMSM_UserVH    as _Owner     on $projection.OwnerId   = _Owner.UserId
   association [0..1] to ZI_CMSM_ReqVH     as _Request   on $projection.ReqId     = _Request.ReqId
 {
@@ -25,6 +28,8 @@ define view entity ZI_CMSM_Map
       asistype           as AsisType,
       @EndUserText.label: 'As-Is 오브젝트'
       asisname           as AsisName,
+      @EndUserText.label: 'As-Is 모듈'
+      asismodule         as AsisModule,
       @EndUserText.label: '타겟 시스템'
       tgtsysid           as TgtSysId,
       @EndUserText.label: 'To-Be 유형'
@@ -41,7 +46,7 @@ define view entity ZI_CMSM_Map
       semobjaction       as SemObjAction,
       @EndUserText.label: 'React 앱 이름'
       reactapp           as ReactApp,
-      @EndUserText.label: '모듈'
+      @EndUserText.label: 'To-Be 모듈'
       sapmodule          as SapModule,
       @EndUserText.label: '설명'
       description        as Description,
@@ -68,6 +73,7 @@ define view entity ZI_CMSM_Map
       _TobeType,
       _UiKind,
       _SapModule,
+      _AsisModule,
       _Owner,
       _Request
 }

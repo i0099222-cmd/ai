@@ -11,6 +11,7 @@ define root view entity ZR_CMSM_Map
       SrcSysId,
       AsisType,
       AsisName,
+      AsisModule,
       TgtSysId,
       TobeType,
       TobeName,
@@ -42,6 +43,7 @@ define root view entity ZR_CMSM_Map
       _TobeType,
       _UiKind,
       _SapModule,
+      _AsisModule,
       _Owner,
       _Request,
       _Comp

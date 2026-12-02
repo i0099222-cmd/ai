@@ -13,6 +13,10 @@ ENDCLASS.
 "!
 "! 입력 규칙
 "!   구분 매핑(M): 소스 시스템·As-Is 유형·As-Is 오브젝트 필수 / 신규(N): As-Is 잠금(값 비움)
+"!   구분 모듈 대응(C): 같은 시스템 안에서 As-Is 모듈의 오브젝트 → 대응하는 다른 모듈 오브젝트
+"!     As-Is 처럼 소스 시스템·유형·오브젝트 필수 + As-Is 모듈 필수, As-Is 모듈 ≠ To-Be 모듈
+"!     To-Be 시스템은 잠그고 소스 시스템과 같게 채운다
+"!   모듈: As-Is 모듈(AsisModule, M 이면 선택) / To-Be 모듈(SapModule, 항상 필수)
 "!   To-Be 유형 T-code: UI 종류 필수, 그 외: UI 필드 전부 잠금(값 비움)
 "!     Fiori  : Semantic Object-Action 필수, Fiori 앱 ID·URI 선택
 "!     React  : React 앱 이름·URI 필수
@@ -27,6 +31,7 @@ CLASS lhc_mapping DEFINITION INHERITING FROM cl_abap_behavior_handler.
       BEGIN OF gc_kind,
         mapping TYPE c LENGTH 1 VALUE 'M',
         new     TYPE c LENGTH 1 VALUE 'N',
+        module  TYPE c LENGTH 1 VALUE 'C',     " 모듈 대응 (같은 시스템)
       END OF gc_kind,
 
       BEGIN OF gc_ui,
@@ -97,6 +102,7 @@ CLASS lhc_mapping IMPLEMENTATION.
              srcsysid     TYPE string,
              asistype     TYPE string,
              asisname     TYPE string,
+             asismodule   TYPE string,
              tgtsysid     TYPE string,
              tobetype     TYPE string,
              tobename     TYPE string,
@@ -137,7 +143,7 @@ CLASS lhc_mapping IMPLEMENTATION.
 
     IF lt_error IS INITIAL.
       " 2) 저장된 매핑 — 수정할 건 찾기용
-      SELECT MapUuid, MapKind, SrcSysId, AsisType, AsisName, TgtSysId, TobeType, TobeName, UiKind, FioriAppId,
+      SELECT MapUuid, MapKind, SrcSysId, AsisType, AsisName, AsisModule, TgtSysId, TobeType, TobeName, UiKind, FioriAppId,
              SemObjAction, ReactApp, UiUri, SapModule, Description, OwnerId, ObjCreator, ReqId
         FROM zi_cmsm_map
         INTO CORRESPONDING FIELDS OF TABLE @lt_saved.
@@ -161,6 +167,7 @@ CLASS lhc_mapping IMPLEMENTATION.
                            SrcSysId     = to_upper( condense( ls_row-srcsysid ) )
                            AsisType     = to_upper( condense( ls_row-asistype ) )
                            AsisName     = to_upper( condense( ls_row-asisname ) )
+                           AsisModule   = to_upper( condense( ls_row-asismodule ) )
                            TgtSysId     = to_upper( condense( ls_row-tgtsysid ) )
                            TobeType     = to_upper( condense( ls_row-tobetype ) )
                            TobeName     = to_upper( condense( ls_row-tobename ) )
@@ -284,9 +291,9 @@ CLASS lhc_mapping IMPLEMENTATION.
     "   편집 중(초안)인 매핑이면 잠금 에러로 막힌다
     MODIFY ENTITIES OF zr_cmsm_map IN LOCAL MODE
       ENTITY Mapping
-        CREATE FIELDS ( MapKind SrcSysId AsisType AsisName TgtSysId TobeType TobeName UiKind FioriAppId SemObjAction ReactApp UiUri
+        CREATE FIELDS ( MapKind SrcSysId AsisType AsisName AsisModule TgtSysId TobeType TobeName UiKind FioriAppId SemObjAction ReactApp UiUri
                        SapModule Description OwnerId ObjCreator ReqId ) WITH lt_create
-        UPDATE FIELDS ( TgtSysId TobeType TobeName UiKind FioriAppId SemObjAction ReactApp UiUri
+        UPDATE FIELDS ( AsisModule TgtSysId TobeType TobeName UiKind FioriAppId SemObjAction ReactApp UiUri
                         SapModule Description OwnerId ObjCreator ReqId ) WITH lt_update
       FAILED failed
       REPORTED reported.
@@ -331,6 +338,16 @@ CLASS lhc_mapping IMPLEMENTATION.
         %field-SrcSysId     = lv_asis_fc
         %field-AsisType     = lv_asis_fc
         %field-AsisName     = lv_asis_fc
+        " As-Is 모듈: 모듈 대응 필수 / 매핑 선택 / 신규 잠금
+        %field-AsisModule   = COND #( WHEN ls_map-MapKind = gc_kind-module
+                                      THEN if_abap_behv=>fc-f-mandatory
+                                      WHEN lv_asis = abap_true
+                                      THEN if_abap_behv=>fc-f-unrestricted
+                                      ELSE if_abap_behv=>fc-f-read_only )
+        " To-Be 시스템: 모듈 대응은 같은 시스템이라 잠금 (소스 시스템 값이 들어간다)
+        %field-TgtSysId     = COND #( WHEN ls_map-MapKind = gc_kind-module
+                                      THEN if_abap_behv=>fc-f-read_only
+                                      ELSE if_abap_behv=>fc-f-unrestricted )
         %field-UiKind       = COND #( WHEN lv_tcode = abap_true
                                       THEN if_abap_behv=>fc-f-mandatory
                                       ELSE if_abap_behv=>fc-f-read_only )
@@ -390,7 +407,7 @@ CLASS lhc_mapping IMPLEMENTATION.
 
     READ ENTITIES OF zr_cmsm_map IN LOCAL MODE
       ENTITY Mapping
-        FIELDS ( MapKind TobeType UiKind SrcSysId AsisType AsisName
+        FIELDS ( MapKind TobeType UiKind SrcSysId AsisType AsisName AsisModule TgtSysId
                  UiUri FioriAppId SemObjAction ReactApp ) WITH CORRESPONDING #( keys )
       RESULT DATA(lt_map).
 
@@ -398,9 +415,12 @@ CLASS lhc_mapping IMPLEMENTATION.
 
       DATA(ls_new) = ls_map.
 
-      IF ls_map-MapKind = gc_kind-new.
-        CLEAR: ls_new-SrcSysId, ls_new-AsisType, ls_new-AsisName.
-      ENDIF.
+      CASE ls_map-MapKind.
+        WHEN gc_kind-new.
+          CLEAR: ls_new-SrcSysId, ls_new-AsisType, ls_new-AsisName, ls_new-AsisModule.
+        WHEN gc_kind-module.
+          ls_new-TgtSysId = ls_map-SrcSysId.     " 모듈 대응은 같은 시스템
+      ENDCASE.
 
       IF ls_map-TobeType <> gc_type_tcode.
         CLEAR: ls_new-UiKind, ls_new-UiUri, ls_new-FioriAppId, ls_new-SemObjAction, ls_new-ReactApp.
@@ -430,7 +450,7 @@ CLASS lhc_mapping IMPLEMENTATION.
 
     MODIFY ENTITIES OF zr_cmsm_map IN LOCAL MODE
       ENTITY Mapping
-        UPDATE FIELDS ( SrcSysId AsisType AsisName UiKind UiUri FioriAppId SemObjAction ReactApp )
+        UPDATE FIELDS ( SrcSysId AsisType AsisName AsisModule TgtSysId UiKind UiUri FioriAppId SemObjAction ReactApp )
         WITH lt_update.
 
   ENDMETHOD.
@@ -481,7 +501,7 @@ CLASS lhc_mapping IMPLEMENTATION.
 
     READ ENTITIES OF zr_cmsm_map IN LOCAL MODE
       ENTITY Mapping
-        FIELDS ( MapKind TobeType TobeName SapModule SrcSysId AsisType AsisName
+        FIELDS ( MapKind TobeType TobeName SapModule SrcSysId AsisType AsisName AsisModule
                  UiKind UiUri SemObjAction ReactApp ) WITH CORRESPONDING #( keys )
       RESULT DATA(lt_map).
 
@@ -503,18 +523,27 @@ CLASS lhc_mapping IMPLEMENTATION.
         APPEND VALUE #( field = `TOBENAME`  text = `To-Be 오브젝트를 입력하세요.` ) TO lt_missing.
       ENDIF.
       IF ls_map-SapModule IS INITIAL.
-        APPEND VALUE #( field = `SAPMODULE` text = `모듈을 선택하세요.` ) TO lt_missing.
+        APPEND VALUE #( field = `SAPMODULE` text = `To-Be 모듈을 선택하세요.` ) TO lt_missing.
       ENDIF.
 
       IF ls_map-MapKind <> gc_kind-new.
         IF ls_map-SrcSysId IS INITIAL.
-          APPEND VALUE #( field = `SRCSYSID` text = `매핑이면 소스 시스템을 선택하세요.` ) TO lt_missing.
+          APPEND VALUE #( field = `SRCSYSID` text = `소스 시스템을 선택하세요.` ) TO lt_missing.
         ENDIF.
         IF ls_map-AsisType IS INITIAL.
-          APPEND VALUE #( field = `ASISTYPE` text = `매핑이면 As-Is 유형을 선택하세요.` ) TO lt_missing.
+          APPEND VALUE #( field = `ASISTYPE` text = `As-Is 유형을 선택하세요.` ) TO lt_missing.
         ENDIF.
         IF ls_map-AsisName IS INITIAL.
-          APPEND VALUE #( field = `ASISNAME` text = `매핑이면 As-Is 오브젝트를 입력하세요.` ) TO lt_missing.
+          APPEND VALUE #( field = `ASISNAME` text = `As-Is 오브젝트를 입력하세요.` ) TO lt_missing.
+        ENDIF.
+      ENDIF.
+
+      " 모듈 대응: As-Is 모듈 필수, To-Be 모듈과 달라야 한다
+      IF ls_map-MapKind = gc_kind-module.
+        IF ls_map-AsisModule IS INITIAL.
+          APPEND VALUE #( field = `ASISMODULE` text = `모듈 대응이면 As-Is 모듈을 선택하세요.` ) TO lt_missing.
+        ELSEIF ls_map-AsisModule = ls_map-SapModule.
+          APPEND VALUE #( field = `ASISMODULE` text = `모듈 대응이면 As-Is 모듈과 To-Be 모듈이 달라야 합니다.` ) TO lt_missing.
         ENDIF.
       ENDIF.
 

@@ -65,7 +65,8 @@ union all select from ZI_CMSM_Map
       cast( MapId as abap.char( 10 ) )          as SourceId,
       cast( SrcSysId as abap.char( 8 ) )        as SysId,
       cast( AsisType as abap.char( 10 ) )       as ObjType,
-      SapModule,
+      // As-Is 줄의 모듈 = As-Is 모듈 (비어 있으면 To-Be 모듈 — As-Is 모듈이 생기기 전 데이터)
+      case when AsisModule <> '' then AsisModule else SapModule end as SapModule,
       cast( OwnerId as abap.char( 12 ) )        as OwnerId,
       cast( ObjCreator as abap.char( 40 ) )     as ObjCreator,
       cast( ReqId as abap.char( 10 ) )          as ReqId,

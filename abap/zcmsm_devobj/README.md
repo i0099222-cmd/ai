@@ -498,6 +498,23 @@ XCO로 읽는 것 (SAP abap-cheat-sheets 예제로 확인한 API)
 | MOD | 표준 수정 (Modification) | D |
 | ETC | 기타 | — |
 
+## 매핑 구분 C: 모듈 대응 (같은 시스템)
+
+As-Is/To-Be(시스템 전환) 매핑은 그대로 두고, 같은 시스템 안에서 **한 모듈의 오브젝트에 대응하는 다른 모듈 오브젝트**를 같은 매핑 탭에 등록한다. 예: MM 의 `ZMM_TABL` → FI 에서 대응해 쓰는 `ZFI_TABL`.
+
+| 구분 | 뜻 | 시스템 | 모듈 |
+|---|---|---|---|
+| M 매핑 | 시스템 전환 (ECC → S/4) | 소스 ≠ 타겟 | As-Is 모듈 선택, To-Be 모듈 필수 |
+| N 신규 | To-Be 만 | 타겟만 | To-Be 모듈 필수 (As-Is 칸 잠금) |
+| C 모듈 대응 | 같은 시스템의 모듈 간 대응 | 타겟 = 소스 (잠금, 자동) | As-Is 모듈 필수, To-Be 모듈과 달라야 함 |
+
+- 테이블 `ZTCMSM00190`(+ 초안 테이블 `ZTCMSM00190_D`)에 `ASISMODULE`(To-Be 모듈 `SAPMODULE`과 같은 데이터 요소) 추가, 도메인 `ZDO_DM_MAP_KIND`에 고정값 `C 모듈 대응` 추가
+- 모듈 칸 둘: As-Is 모듈 `AsisModule`(새로), To-Be 모듈 `SapModule`(기존 '모듈' — 라벨만 'To-Be 모듈'). 상세 화면에선 매핑 custom section 의 As-Is·To-Be 칸에 하나씩 (기본 정보에서 뺌)
+- 기능 제어: As-Is 모듈 = C 필수 / M 선택 / N 잠금, 타겟 시스템 = C 잠금. `clearUnusedFields`가 C 면 타겟 시스템 = 소스 시스템, N 이면 As-Is 모듈도 비운다 (트리거에 `SrcSysId` 추가, side effect `SrcSysId affects TgtSysId`)
+- `validateMandatory`: C 면 As-Is 모듈 필수 + To-Be 모듈과 같으면 에러
+- 1:N·구성요소 매핑·엑셀 업로드·중복 검증·통합 조회는 기존 것을 그대로 쓴다. 통합 조회 As-Is 줄의 모듈은 As-Is 모듈 (비었으면 To-Be 모듈 — 예전 데이터) → 모듈 필터로 MM 을 고르면 MM 쪽, FI 를 고르면 FI 쪽 오브젝트가 나온다
+- 엑셀 템플릿 매핑 시트에 'As-Is 모듈' 칸 (As-Is 오브젝트 다음). 칸 순서가 바뀌었으니 예전 템플릿은 쓰지 않는다
+
 ## 엑셀 업로드 템플릿 (`11_excel`)
 
 탭마다 파일 하나: `ZCMSM_업로드_1_요청` / `2_매핑` / `3_ValueHelp` / `4_OData서비스` / `5_기술부채` (.xlsx). 업로드 기능은 아직 없음 — 이 템플릿 기준으로 만든다.

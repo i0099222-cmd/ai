@@ -59,6 +59,16 @@ annotate entity ZC_CMSM_Map with
   @UI.lineItem: [{ position: 30, importance: #HIGH }]
   AsisName;
 
+  // As-Is 모듈: 상세에선 매핑 custom section(As-Is 칸)에 나온다
+  @UI: {
+    lineItem:       [{ position: 65 }],
+    textArrangement: #TEXT_ONLY
+  }
+  AsisModule;
+
+  @UI.hidden: true
+  AsisModuleText;
+
   @UI.hidden: true
   TgtSysText;
 
@@ -102,11 +112,11 @@ annotate entity ZC_CMSM_Map with
   @UI.fieldGroup: [{ qualifier: 'Ui', position: 50 }]
   UiUri;
 
+  // To-Be 모듈: 상세에선 매핑 custom section(To-Be 칸)에 나온다 (기본 정보에서 뺌)
   @UI: {
     lineItem:       [{ position: 70 }],
     selectionField: [{ position: 10 }],
-    fieldGroup:     [{ qualifier: 'General', position: 20 },
-                     { qualifier: 'Header', position: 20 }],
+    fieldGroup:     [{ qualifier: 'Header', position: 20 }],
     textArrangement: #TEXT_ONLY
   }
   SapModule;

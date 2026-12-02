@@ -31,11 +31,13 @@ authorization master ( global )
       TobeName,
       SapModule;
 
-  // 구분이 신규면 As-Is 잠금 / To-Be가 T-code일 때만 UI / UI 종류별로 입력칸
+  // 구분이 신규면 As-Is 잠금 / 모듈 대응이면 As-Is 모듈 필수·To-Be 시스템 잠금(= As-Is 시스템) / To-Be가 T-code일 때만 UI / UI 종류별로 입력칸
   field ( features : instance )
       SrcSysId,
       AsisType,
       AsisName,
+      AsisModule,
+      TgtSysId,
       UiKind,
       UiUri,
       FioriAppId,
@@ -48,10 +50,10 @@ authorization master ( global )
 
   // 새 매핑: 구분 = 매핑, 담당자 = 등록한 사람 / 조건이 바뀌면 안 쓰는 값 비우기 / 저장할 때 MP- 채번
   determination setInitialValues  on modify { create; }
-  determination clearUnusedFields on modify { field MapKind, TobeType, UiKind; }
+  determination clearUnusedFields on modify { field MapKind, SrcSysId, TobeType, UiKind; }
   determination setMapId          on save   { create; }
 
-  validation validateMandatory  on save { create; field MapKind, TobeType, TobeName, SapModule, SrcSysId, AsisType, AsisName,
+  validation validateMandatory  on save { create; field MapKind, TobeType, TobeName, SapModule, SrcSysId, AsisType, AsisName, AsisModule,
                                                        UiKind, UiUri, SemObjAction, ReactApp; }
   validation validateObjectType on save { create; field AsisType, TobeType; }
   validation validateDuplicate  on save { create; field MapKind, SrcSysId, AsisType, AsisName, TobeType, TobeName; }
@@ -59,8 +61,9 @@ authorization master ( global )
   // 조건 필드를 바꾸면 바로 반영: field = 비워진 값, permissions = 잠금·필수 (get_instance_features 다시 읽기)
   side effects
   {
-    field MapKind  affects field SrcSysId, field AsisType, field AsisName,
-                           permissions ( field SrcSysId, field AsisType, field AsisName );
+    field MapKind  affects field SrcSysId, field AsisType, field AsisName, field AsisModule, field TgtSysId,
+                           permissions ( field SrcSysId, field AsisType, field AsisName, field AsisModule, field TgtSysId );
+    field SrcSysId affects field TgtSysId;
     field TobeType affects field UiKind, field UiUri, field FioriAppId, field SemObjAction, field ReactApp,
                            permissions ( field UiKind, field UiUri, field FioriAppId, field SemObjAction, field ReactApp );
     field UiKind   affects field UiUri, field FioriAppId, field SemObjAction, field ReactApp,

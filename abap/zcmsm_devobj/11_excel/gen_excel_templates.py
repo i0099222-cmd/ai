@@ -33,7 +33,7 @@ def f(size=10, bold=False, color='000000', italic=False):
 # ---------------------------------------------------------------- 코드값 (딕셔너리 1차 도메인 고정값)
 CODES = {
     'MODULE':     ('모듈 (ZDO_DM_MODULE)', [('FI', 'FI'), ('CO', 'CO'), ('SD', 'SD'), ('MM', 'MM'), ('PP', 'PP'), ('CM', '공통')]),
-    'MAP_KIND':   ('매핑 구분 (ZDO_DM_MAP_KIND)', [('M', '매핑'), ('N', '신규')]),
+    'MAP_KIND':   ('매핑 구분 (ZDO_DM_MAP_KIND)', [('M', '매핑'), ('N', '신규'), ('C', '모듈 대응')]),
     'ASIS_TYPE':  ('As-Is 유형', [('RFC', 'RFC'), ('FM', 'Function Module'), ('PROXY', 'Proxy'), ('TABLE', 'Table'),
                                  ('TCODE', 'T-code'), ('CLASS', 'Class'), ('CDS', 'CDS')]),
     'TOBE_TYPE':  ('To-Be 유형 (VH·SRVB 제외)', [('RFC', 'RFC'), ('FM', 'Function Module'), ('PROXY', 'Proxy'), ('TABLE', 'Table'),
@@ -75,11 +75,12 @@ TABS = [
   dict(
     file='ZCMSM_업로드_2_매핑.xlsx', tab='As-Is/To-Be 매핑', entity='Mapping (ZR_CMSM_Map)',
     cols=[
-      ('구분', 'MapKind', 'Y', '코드', codes_text('MAP_KIND') + '. 신규면 As-Is 세 칸은 비운다', 'M', 'MAP_KIND', None),
-      ('소스 시스템', 'SrcSysId', 'C', '시스템 ID 8자', '구분 = M이면 필수. As-Is가 있던 시스템 (시스템 ID 설정 테이블 값)', 'ECD', None, 8),
-      ('As-Is 유형', 'AsisType', 'C', '코드', '구분 = M이면 필수. ' + codes_text('ASIS_TYPE'), 'FM', 'ASIS_TYPE', None),
-      ('As-Is 오브젝트', 'AsisName', 'C', '대문자 80자', '구분 = M이면 필수. ECC 쪽 오브젝트 이름', 'Z_FI_POST_DOCUMENT', None, 80),
-      ('타겟 시스템', 'TgtSysId', '', '시스템 ID 8자', 'To-Be를 만든 시스템', 'S4D', None, 8),
+      ('구분', 'MapKind', 'Y', '코드', codes_text('MAP_KIND') + '. 신규면 As-Is 칸은 비운다. 모듈 대응 = 같은 시스템에서 As-Is 모듈 오브젝트에 대응하는 다른 모듈 오브젝트', 'M', 'MAP_KIND', None),
+      ('소스 시스템', 'SrcSysId', 'C', '시스템 ID 8자', '구분 = M·C면 필수. As-Is가 있던 시스템 (시스템 ID 설정 테이블 값)', 'ECD', None, 8),
+      ('As-Is 유형', 'AsisType', 'C', '코드', '구분 = M·C면 필수. ' + codes_text('ASIS_TYPE'), 'FM', 'ASIS_TYPE', None),
+      ('As-Is 오브젝트', 'AsisName', 'C', '대문자 80자', '구분 = M·C면 필수. M이면 ECC 쪽, C면 같은 시스템의 As-Is 모듈 오브젝트 이름', 'Z_FI_POST_DOCUMENT', None, 80),
+      ('As-Is 모듈', 'AsisModule', 'C', '코드', '구분 = C면 필수(To-Be 모듈과 달라야 함), M이면 선택, N이면 비운다. ' + codes_text('MODULE'), 'FI', 'MODULE', None),
+      ('타겟 시스템', 'TgtSysId', '', '시스템 ID 8자', 'To-Be를 만든 시스템. 구분 = C면 비워도 소스 시스템과 같게 저장', 'S4D', None, 8),
       ('To-Be 유형', 'TobeType', 'Y', '코드', codes_text('TOBE_TYPE') + '. VH·Service Binding은 각자 탭에 올린다', 'CLASS', 'TOBE_TYPE', None),
       ('To-Be 오브젝트', 'TobeName', 'Y', '대문자 80자', 'S/4 쪽 오브젝트 이름. Action은 BO.ACTION 형태', 'ZCL_FI_POST_DOCUMENT', None, 80),
       ('UI 종류', 'UiKind', 'C', '코드', 'To-Be 유형 = TCODE면 필수, 아니면 비운다. ' + codes_text('UI_KIND'), '', 'UI_KIND', None),
@@ -87,7 +88,7 @@ TABS = [
       ('Semantic Object-Action', 'SemObjAction', 'C', '텍스트 120자', 'UI 종류 = F면 필수. 예: ZFIPosting-manage', '', None, 120),
       ('React 앱 이름', 'ReactApp', 'C', '텍스트 120자', 'UI 종류 = R이면 필수', '', None, 120),
       ('URI', 'UiUri', 'C', '텍스트 1333자', 'UI 종류 = R이면 필수, F·W면 선택', '', None, 1333),
-      ('모듈', 'SapModule', 'Y', '코드', codes_text('MODULE'), 'FI', 'MODULE', None),
+      ('To-Be 모듈', 'SapModule', 'Y', '코드', codes_text('MODULE'), 'FI', 'MODULE', None),
       ('설명', 'Description', '', '텍스트 120자', '매핑 설명', '전표 일괄 전기 로직 클래스 전환', None, 120),
       ('담당자', 'OwnerId', '', '사용자 ID 12자', '비우면 업로드한 사람', 'DEV01', None, 12),
       ('오브젝트 생성자', 'ObjCreator', '', '텍스트 40자', '만든 사람·회사 (외부 개발사도 가능, 자유 입력)', '내부 개발팀', None, 40),
@@ -101,6 +102,7 @@ TABS = [
            '③ To-Be가 이미 있는 매핑과 As-Is만 같고 To-Be가 다르면 새 매핑(한 줄 더, As-Is 하나 → To-Be 여러 개). 기존 매핑의 To-Be를 바꾸는 건 화면에서',
            '④ To-Be를 비우고 올렸는데 그 As-Is가 이미 To-Be까지 매핑돼 있으면 그 줄은 에러 (그 매핑을 고치려면 To-Be 유형·To-Be까지 적는다)',
            '같은 매핑을 파일에 두 번 적으면 그 줄은 에러',
+           '구분 C(모듈 대응): 같은 시스템에서 As-Is 모듈 오브젝트(예: MM의 ZTABL) → 대응하는 다른 모듈 오브젝트(예: FI의 ZTABL). As-Is 모듈 필수, 타겟 시스템은 소스 시스템과 같게 저장',
            'To-Be 유형이 TCODE가 아니면 UI 칸(UI 종류·앱 ID·Semantic Object-Action·React 앱·URI)은 비운다'],
   ),
   dict(

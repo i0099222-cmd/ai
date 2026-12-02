@@ -464,6 +464,21 @@ CLASS lhc_techdebt IMPLEMENTATION.
         FIELDS ( ObjType DevObj ) WITH CORRESPONDING #( keys )
       RESULT DATA(lt_debt).
 
+    IF lt_debt IS INITIAL.         " FOR ALL ENTRIES 는 빈 itab 이면 테이블 전체를 읽는다
+      RETURN.
+    ENDIF.
+
+    " 1) 같은 유형·같은 개발 오브젝트의 저장된 부채를 한 번에 읽는다
+    "    debtuuid <> : 자기 자신은 뺀다 — 수정할 때 DB 에 있는 자기 자신(같은 키)과 부딪히지 않게
+    SELECT debtuuid, debtid, objtype, devobj
+      FROM ztcmsm00230
+      FOR ALL ENTRIES IN @lt_debt
+      WHERE debtuuid <> @lt_debt-DebtUuid
+        AND objtype  =  @lt_debt-ObjType
+        AND devobj   =  @lt_debt-DevObj
+      INTO TABLE @DATA(lt_dup).
+
+    " 2) 한 건씩 READ TABLE
     LOOP AT lt_debt INTO DATA(ls_debt).
 
       APPEND VALUE #( %tky        = ls_debt-%tky
@@ -473,14 +488,12 @@ CLASS lhc_techdebt IMPLEMENTATION.
         CONTINUE.
       ENDIF.
 
-      " 개발 오브젝트당 한 건: 같은 유형·같은 개발 오브젝트의 저장된 부채
-      SELECT SINGLE debtid FROM ztcmsm00230
-        WHERE debtuuid <> @ls_debt-DebtUuid
-          AND objtype  =  @ls_debt-ObjType
-          AND devobj   =  @ls_debt-DevObj
-        INTO @DATA(lv_dup_id).
-
-      IF sy-subrc <> 0.
+      " 개발 오브젝트당 한 건
+      READ TABLE lt_dup INTO DATA(ls_dup)
+           WITH KEY objtype = ls_debt-ObjType
+                    devobj  = ls_debt-DevObj.
+      " 자기 자신이면 중복 아님 (같이 저장되는 다른 건의 조건으로 읽혀 들어온 경우)
+      IF sy-subrc <> 0 OR ls_dup-debtuuid = ls_debt-DebtUuid.
         CONTINUE.
       ENDIF.
 
@@ -490,9 +503,7 @@ CLASS lhc_techdebt IMPLEMENTATION.
                       %element-DevObj = if_abap_behv=>mk-on
                       %msg            = new_message_with_text(
                                           severity = if_abap_behv_message=>severity-error
-                                          text     = COND string( WHEN lv_dup_id IS INITIAL
-                                                                  THEN `이 개발 오브젝트의 기술부채가 이미 있습니다. 기존 건의 비released 사용 내역에 추가하세요.`
-                                                                  ELSE |이 개발 오브젝트의 기술부채가 이미 있습니다 ({ lv_dup_id }). 기존 건의 비released 사용 내역에 추가하세요.| ) ) )
+                                          text     = |이 개발 오브젝트의 기술부채가 이미 있습니다 ({ ls_dup-debtid }). 기존 건의 비released 사용 내역에 추가하세요.| ) )
              TO reported-techdebt.
 
     ENDLOOP.

@@ -18,7 +18,6 @@
 // 키 = 등록 UUID + 등록 구분 + 개발 오브젝트 + 설명 (소스 줄은 한 건에 여러 줄 — 설명 = 소스 이름으로 갈린다)
 // 시스템: ASIS는 소스 시스템(ECC), 나머지는 타겟·등록 시스템.
 // 공통: 담당자(기술부채는 업무담당자), 오브젝트 생성자, 요청번호, 관리 필드.
-// 매핑 상대(PairObj): TOBE 줄 = As-Is, ASIS 줄 = To-Be — 같은 As-Is 가 1:N 으로 여러 줄일 때 어느 매핑인지 목록에서 구분. 나머지 줄은 빈칸
 // 탭마다 데이터 엘리먼트가 달라서 유형·이름·번호·설명·담당자 등은 같은 기본 타입으로 맞춘다.
 define view entity ZI_CMSM_DevObject
   as select from ZI_CMSM_Map
@@ -42,8 +41,6 @@ define view entity ZI_CMSM_DevObject
       cast( TobeType as abap.char( 10 ) )       as ObjType,
       @EndUserText.label: '모듈'
       SapModule,
-      @EndUserText.label: '매핑 상대'
-      cast( AsisName as abap.char( 80 ) )       as PairObj,   // To-Be 줄 → As-Is
       @EndUserText.label: '담당자'
       cast( OwnerId as abap.char( 12 ) )        as OwnerId,
       @EndUserText.label: '오브젝트 생성자'
@@ -72,7 +69,6 @@ union all select from ZI_CMSM_Map
       cast( AsisType as abap.char( 10 ) )       as ObjType,
       // As-Is 줄의 모듈 = As-Is 모듈 (비어 있으면 To-Be 모듈 — As-Is 모듈이 생기기 전 데이터)
       case when AsisModule <> '' then AsisModule else SapModule end as SapModule,
-      cast( TobeName as abap.char( 80 ) )       as PairObj,   // As-Is 줄 → To-Be (1:N 이면 줄마다 다름, 비면 To-Be 미등록)
       cast( OwnerId as abap.char( 12 ) )        as OwnerId,
       cast( ObjCreator as abap.char( 40 ) )     as ObjCreator,
       cast( ReqId as abap.char( 10 ) )          as ReqId,
@@ -93,7 +89,6 @@ union all select from ZI_CMSM_Vh
       cast( SysId as abap.char( 8 ) )           as SysId,
       cast( 'VH' as abap.char( 10 ) )           as ObjType,
       SapModule,
-      cast( '' as abap.char( 80 ) )             as PairObj,
       cast( OwnerId as abap.char( 12 ) )        as OwnerId,
       cast( ObjCreator as abap.char( 40 ) )     as ObjCreator,
       cast( ReqId as abap.char( 10 ) )          as ReqId,
@@ -112,7 +107,6 @@ union all select from ZI_CMSM_Sb
       cast( SysId as abap.char( 8 ) )           as SysId,
       cast( 'SRVB' as abap.char( 10 ) )         as ObjType,
       SapModule,
-      cast( '' as abap.char( 80 ) )             as PairObj,
       cast( OwnerId as abap.char( 12 ) )        as OwnerId,
       cast( ObjCreator as abap.char( 40 ) )     as ObjCreator,
       cast( ReqId as abap.char( 10 ) )          as ReqId,
@@ -132,7 +126,6 @@ union all select from ZI_CMSM_Debt
       cast( SysId as abap.char( 8 ) )           as SysId,
       cast( ObjType as abap.char( 10 ) )        as ObjType,
       SapModule,
-      cast( '' as abap.char( 80 ) )             as PairObj,
       // 기술부채의 담당자는 업무담당자
       cast( BizOwner as abap.char( 12 ) )       as OwnerId,
       cast( '' as abap.char( 40 ) )             as ObjCreator,
@@ -155,7 +148,6 @@ union all select from ZI_CMSM_Map    as M
       cast( M.TgtSysId as abap.char( 8 ) )      as SysId,
       cast( M.TobeType as abap.char( 10 ) )     as ObjType,
       M.SapModule,
-      cast( '' as abap.char( 80 ) )             as PairObj,
       cast( M.OwnerId as abap.char( 12 ) )      as OwnerId,
       cast( M.ObjCreator as abap.char( 40 ) )   as ObjCreator,
       cast( M.ReqId as abap.char( 10 ) )        as ReqId,
@@ -176,7 +168,6 @@ union all select from ZI_CMSM_Map    as M
       cast( M.TgtSysId as abap.char( 8 ) )      as SysId,
       cast( M.TobeType as abap.char( 10 ) )     as ObjType,
       M.SapModule,
-      cast( '' as abap.char( 80 ) )             as PairObj,
       cast( M.OwnerId as abap.char( 12 ) )      as OwnerId,
       cast( M.ObjCreator as abap.char( 40 ) )   as ObjCreator,
       cast( M.ReqId as abap.char( 10 ) )        as ReqId,
@@ -200,7 +191,6 @@ union all select from ZI_CMSM_Vh     as V
       cast( V.SysId as abap.char( 8 ) )         as SysId,
       cast( 'VH' as abap.char( 10 ) )           as ObjType,
       V.SapModule,
-      cast( '' as abap.char( 80 ) )             as PairObj,
       cast( V.OwnerId as abap.char( 12 ) )      as OwnerId,
       cast( V.ObjCreator as abap.char( 40 ) )   as ObjCreator,
       cast( V.ReqId as abap.char( 10 ) )        as ReqId,
@@ -222,7 +212,6 @@ union all select from ZI_CMSM_DebtItem as R
       cast( D.SysId as abap.char( 8 ) )         as SysId,
       cast( D.ObjType as abap.char( 10 ) )      as ObjType,
       D.SapModule,
-      cast( '' as abap.char( 80 ) )             as PairObj,
       cast( D.BizOwner as abap.char( 12 ) )     as OwnerId,
       cast( '' as abap.char( 40 ) )             as ObjCreator,
       cast( '' as abap.char( 10 ) )             as ReqId,

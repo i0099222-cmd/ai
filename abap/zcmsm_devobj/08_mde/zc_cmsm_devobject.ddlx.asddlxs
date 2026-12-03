@@ -75,10 +75,6 @@ annotate entity ZC_CMSM_DevObject with
   }
   DevObj;
 
-  // 개발 오브젝트 바로 옆: 같은 오브젝트가 여러 줄일 때(As-Is 하나 → To-Be 여러 개) 어느 매핑인지 구분
-  @UI.lineItem: [{ position: 35, importance: #HIGH }]
-  PairObj;
-
   @UI: {
     lineItem:       [{ position: 60 }],
     selectionField: [{ position: 20 }],

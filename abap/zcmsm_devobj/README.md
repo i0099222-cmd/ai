@@ -311,7 +311,7 @@ Service Binding 입력: `ZI_CMSM_SysSrvbVH` (`01_vh`) — Z로 시작하는 SRVB
 
 | 오브젝트 | 내용 |
 | --- | --- |
-| `ZI_CMSM_SourceTabVH` (`02_interface`) | 등록 구분 텍스트·드롭다운 (TOBE 매핑 To-Be / ASIS 매핑 As-Is / VH / SB OData 서비스 / TD 기술부채). 데이터가 있는 구분만 |
+| `ZI_CMSM_SourceTabVH` (`02_interface`) | 등록 구분 텍스트·드롭다운 (TOBE 매핑 To-Be / ASIS 매핑 As-Is / MC 모듈 간 매핑 / VH / SB OData 서비스 / TD 기술부채). 데이터가 있는 구분만 |
 | `ZC_CMSM_DevObject` (`04_projection`) | `ZI_CMSM_DevObject` 위 읽기 전용 C 뷰. 모듈·유형·시스템·등록 구분 텍스트, 검색(등록번호·개발 오브젝트·설명) |
 | `ZC_CMSM_DevObject` MDE (`08_mde`) | 목록: 등록 구분, 등록번호, 개발 오브젝트, 유형, 시스템, 모듈, 설명 / 필터: 등록 구분, 모듈, 유형, 시스템 / 정렬: 오브젝트 이름 → 구분 / 탭 variant `#Tab` "통합 조회" |
 | 서비스 정의 | `expose ZC_CMSM_DevObject as DevObject;` 추가 |
@@ -512,7 +512,7 @@ As-Is/To-Be(시스템 전환) 매핑은 그대로 두고, 같은 시스템 안�
 - 모듈 칸 둘: 요청 모듈 `AsisModule`(새로, C 에서만), 담당 모듈 `SapModule`(기존 '모듈' — 라벨만 '담당 모듈', 모든 구분). 상세 화면에선 매핑 custom section 의 As-Is·To-Be 칸에 하나씩 (기본 정보에서 뺌). 요청 모듈은 구분이 C 일 때만 보인다 (fragment `visible`)
 - 기능 제어: 요청 모듈 = C 필수 / M·N 잠금, 타겟 시스템 = C 잠금. `clearUnusedFields`가 C 면 타겟 시스템 = 소스 시스템, M·N 이면 요청 모듈을 비운다 (엑셀 업로드도 C 가 아닌 행의 요청 모듈은 버림) (트리거에 `SrcSysId` 추가, side effect `SrcSysId affects TgtSysId`)
 - `validateMandatory`: C 면 요청 모듈 필수 + 담당 모듈과 같으면 에러
-- 1:N·구성요소 매핑·엑셀 업로드·중복 검증·통합 조회는 기존 것을 그대로 쓴다. 통합 조회 As-Is 줄의 모듈은 요청 모듈 (매핑(M)은 비어 있어서 담당 모듈) → 모듈 필터로 MM 을 고르면 MM 쪽, FI 를 고르면 FI 쪽 오브젝트가 나온다
+- 1:N·구성요소 매핑·엑셀 업로드·중복 검증·통합 조회는 기존 것을 그대로 쓴다. 통합 조회에선 C 가 TOBE·ASIS 대신 **등록 구분 MC '모듈 간 매핑'** 한 구분으로 나온다 (요청 쪽·담당 쪽 오브젝트 두 줄, 같은 이름이면 한 줄). 같은 시스템 오브젝트라 시스템 전환(ASIS = ECC)과 안 섞고, 기술부채 '개발 오브젝트' VH 에도 들어간다. 모듈 칸 = 담당 모듈 (매핑 줄 전부 — 필터도 담당 모듈 기준), As-Is 만 있는 줄은 모듈 빈칸. 행을 누르면 매핑 상세 (`NAV_TARGETS` 에 `MC`)
 - 엑셀 템플릿 매핑 시트에 '요청 모듈' 칸 (As-Is 오브젝트 다음), 기존 '모듈'은 '담당 모듈'. 칸 순서가 바뀌었으니 예전 템플릿은 쓰지 않는다
 - To-Be는 C 면 선택: 한 모듈(예: MM)이 As-Is 만 먼저 등록하고, 대응 모듈 담당자가 나중에 채운다. To-Be 오브젝트를 적으면 To-Be 유형·담당 모듈 필수 (BDEF 정적 필수에서 기능 제어로 옮김: C 면 선택, 그 외 필수). 통합 조회 To-Be 줄은 To-Be 가 있을 때만 (`where TobeName <> ''`)
 - 대응 모듈 담당자 흐름: 매핑 목록에서 As-Is 줄 선택 → **'업로드 양식 다운로드'** → 담당 모듈·To-Be 유형·오브젝트만 적어 '엑셀 업로드'. As-Is 만 있던 줄이면 그 줄이 채워지고, 이미 채워진 줄이면 새 줄(1:N) — 업로드 규칙 ②·③ 그대로

@@ -13,6 +13,7 @@ define view entity ZI_CMSM_SourceTabVH
       cast( case SourceTab
               when 'TOBE' then '매핑 To-Be'
               when 'ASIS' then '매핑 As-Is'
+              when 'MC'   then '모듈 간 매핑'
               when 'VH'   then 'Value Help'
               when 'SB'   then 'OData 서비스'
               when 'TD'   then '기술부채'

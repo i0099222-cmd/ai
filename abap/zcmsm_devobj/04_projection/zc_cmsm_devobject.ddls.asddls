@@ -139,10 +139,10 @@ define view entity ZC_CMSM_DevObject
 
       /* 상세 화면 섹션 숨김 플래그 (X = 숨김) */
       @EndUserText.label: '매핑 섹션 숨김'
-      cast( case when SourceTab = 'TOBE' or SourceTab = 'ASIS' or SourceTab = 'TS'
+      cast( case when SourceTab = 'TOBE' or SourceTab = 'ASIS' or SourceTab = 'MC' or SourceTab = 'TS'
                  then '' else 'X' end as abap_boolean ) as MapHidden,
       @EndUserText.label: 'UI 섹션 숨김'
-      cast( case when ( SourceTab = 'TOBE' or SourceTab = 'ASIS' ) and _Map.TobeType = 'TCODE'
+      cast( case when ( SourceTab = 'TOBE' or SourceTab = 'ASIS' or SourceTab = 'MC' ) and _Map.TobeType = 'TCODE'
                  then '' else 'X' end as abap_boolean ) as UiHidden,
       @EndUserText.label: '테스트 섹션 숨김'
       cast( case when SourceTab = 'VH' or SourceTab = 'SB' or SourceTab = 'VA'

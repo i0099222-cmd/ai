@@ -53,6 +53,8 @@ const NAV_TARGETS: Record<string, NavTarget> = {
 	ASIS: { route: "MappingObjectPage", key: "MapUuid" },
 	TB: { route: "MappingObjectPage", key: "MapUuid" },
 	AI: { route: "MappingObjectPage", key: "MapUuid" },
+	// 모듈 간 매핑 (요청 쪽·담당 쪽 둘 다 매핑 상세로)
+	MC: { route: "MappingObjectPage", key: "MapUuid" },
 	VH: { route: "ValueHelpObjectPage", key: "VhUuid" },
 	SB: { route: "ODataServiceObjectPage", key: "SbUuid" },
 	TD: { route: "TechDebtObjectPage", key: "DebtUuid" },

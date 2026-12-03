@@ -4,6 +4,7 @@
 // 딕셔너리의 '오브젝트 UNION 뷰': 모든 탭의 오브젝트를 한 목록으로.
 // 등록 구분(SourceTab)
 //   TOBE : 매핑의 To-Be 오브젝트      ASIS : 매핑의 As-Is 오브젝트 (신규 매핑은 없음)
+//   MC   : 모듈 간 매핑(구분 C) — 요청 쪽·담당 쪽 오브젝트 둘 다 이 구분 (같은 시스템 오브젝트라 As-Is/To-Be 와 안 섞음). 모듈 = 담당 모듈
 //   VH   : Value Help                 SB   : OData 서비스        TD : 기술부채의 개발 오브젝트
 //   소스 줄 (검색 칸에 소스 이름을 넣으면 그 소스를 가진 등록 건이 나오게 — 1단계만):
 //   TS   : To-Be 소스 — To-Be CDS 가 바로 쓰는 테이블·CDS (To-Be 가 테이블이면 그 테이블을 바로 쓰는 Z CDS)
@@ -14,7 +15,8 @@
 //   검색 칸(DevObj·Description·SourceId)은 계산식 없이 실제 테이블 칸이어야 한다 — 검색이 HANA CONTAINS(퍼지)라
 //   식(concat·substring 등)에 걸리면 덤프(SQL code 7 'contains predicates on expression')
 //   1단계 소스는 사용처 인덱스 래퍼 ZI_CMSM_DdlUse (12_wrapper, Standard ABAP·C1 릴리즈) — select from·join·연관 다 포함
-// 매핑 한 건은 TOBE·ASIS 두 줄 (등록번호 MP-nnnn이 같아서 짝을 알 수 있다), 기술부채는 부채마다 한 줄.
+// 매핑 한 건은 TOBE·ASIS 두 줄 (모듈 간 매핑은 MC 두 줄, 등록번호 MP-nnnn이 같아서 짝을 알 수 있다), 기술부채는 부채마다 한 줄.
+// 모듈: 매핑 줄(TOBE·ASIS·MC)은 모두 담당 모듈 (요청 모듈은 매핑 상세에서)
 // 키 = 등록 UUID + 등록 구분 + 개발 오브젝트 + 설명 (소스 줄은 한 건에 여러 줄 — 설명 = 소스 이름으로 갈린다)
 // 시스템: ASIS는 소스 시스템(ECC), 나머지는 타겟·등록 시스템.
 // 공통: 담당자(기술부채는 업무담당자), 오브젝트 생성자, 요청번호, 관리 필드.
@@ -57,7 +59,8 @@ define view entity ZI_CMSM_DevObject
       LastChangedAt
 }
 where
-  TobeName <> ''      // As-Is 만 있는 매핑(모듈 간 매핑에서 To-Be 를 아직 안 채운 것)은 To-Be 줄 없음
+      TobeName <> ''
+  and MapKind  <> 'C'     // 모듈 간 매핑은 아래 MC 갈래
 union all select from ZI_CMSM_Map
 {
   key MapUuid                                   as SourceUuid,
@@ -67,8 +70,7 @@ union all select from ZI_CMSM_Map
       cast( MapId as abap.char( 10 ) )          as SourceId,
       cast( SrcSysId as abap.char( 8 ) )        as SysId,
       cast( AsisType as abap.char( 10 ) )       as ObjType,
-      // As-Is 줄의 모듈 = 요청 모듈 (모듈 간 매핑만 있음. 매핑(M)은 비어 있어서 담당 모듈)
-      case when AsisModule <> '' then AsisModule else SapModule end as SapModule,
+      SapModule,                                // 통합 조회의 모듈 = 담당 모듈 (필터도 담당 모듈 기준)
       cast( OwnerId as abap.char( 12 ) )        as OwnerId,
       cast( ObjCreator as abap.char( 40 ) )     as ObjCreator,
       cast( ReqId as abap.char( 10 ) )          as ReqId,
@@ -78,7 +80,54 @@ union all select from ZI_CMSM_Map
       LastChangedAt
 }
 where
-  AsisName <> ''
+      AsisName <> ''
+  and MapKind  <> 'C'     // 모듈 간 매핑은 아래 MC 갈래
+// MC: 모듈 간 매핑(구분 C) — 같은 시스템 오브젝트라 As-Is/To-Be 대신 한 구분으로. 모듈 = 담당 모듈
+//     담당 쪽(To-Be) 오브젝트 (채워졌을 때만)
+union all select from ZI_CMSM_Map
+{
+  key MapUuid                                   as SourceUuid,
+  key cast( 'MC' as abap.char( 4 ) )            as SourceTab,
+  key cast( TobeName as abap.char( 80 ) )       as DevObj,
+  key cast( Description as abap.char( 120 ) )   as Description,
+      cast( MapId as abap.char( 10 ) )          as SourceId,
+      cast( TgtSysId as abap.char( 8 ) )        as SysId,
+      cast( TobeType as abap.char( 10 ) )       as ObjType,
+      SapModule,
+      cast( OwnerId as abap.char( 12 ) )        as OwnerId,
+      cast( ObjCreator as abap.char( 40 ) )     as ObjCreator,
+      cast( ReqId as abap.char( 10 ) )          as ReqId,
+      CreatedBy,
+      CreatedAt,
+      LastChangedBy,
+      LastChangedAt
+}
+where
+      MapKind  =  'C'
+  and TobeName <> ''
+//     요청 쪽(As-Is) 오브젝트 — 담당 쪽과 이름이 같으면(같은 오브젝트) 키가 겹쳐서 한 줄만
+union all select from ZI_CMSM_Map
+{
+  key MapUuid                                   as SourceUuid,
+  key cast( 'MC' as abap.char( 4 ) )            as SourceTab,
+  key cast( AsisName as abap.char( 80 ) )       as DevObj,
+  key cast( Description as abap.char( 120 ) )   as Description,
+      cast( MapId as abap.char( 10 ) )          as SourceId,
+      cast( SrcSysId as abap.char( 8 ) )        as SysId,
+      cast( AsisType as abap.char( 10 ) )       as ObjType,
+      SapModule,                                // 담당 모듈 (As-Is 만 있는 줄은 빈칸 — 아직 담당 미정)
+      cast( OwnerId as abap.char( 12 ) )        as OwnerId,
+      cast( ObjCreator as abap.char( 40 ) )     as ObjCreator,
+      cast( ReqId as abap.char( 10 ) )          as ReqId,
+      CreatedBy,
+      CreatedAt,
+      LastChangedBy,
+      LastChangedAt
+}
+where
+      MapKind  =  'C'
+  and AsisName <> ''
+  and AsisName <> TobeName
 union all select from ZI_CMSM_Vh
 {
   key VhUuid                                    as SourceUuid,

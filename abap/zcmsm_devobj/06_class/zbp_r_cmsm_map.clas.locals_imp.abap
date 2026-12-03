@@ -89,7 +89,7 @@ CLASS lhc_mapping IMPLEMENTATION.
     "   DRM 풀기 → itab 변환 → 행마다 '있으면 수정, 없으면 생성' → 에러가 하나라도 있으면 한 건도 안 올림
     "   같은 매핑 찾기 (저장된 매핑을 SELECT 해 두고 칸 단위로 비교):
     "     ① 6개 키(구분·소스 시스템·As-Is 유형·As-Is·To-Be 유형·To-Be)가 모두 같은 매핑 → 그 건의 나머지 칸 수정
-    "     ② 없으면 같은 As-Is(소스 시스템·유형·이름)의 매핑으로
+    "     ② 없으면 같은 구분·같은 As-Is(소스 시스템·유형·이름)의 매핑으로 (구분이 다르면 남의 매핑 — 매핑(M)과 모듈 대응(C)은 섞지 않는다)
     "        To-Be 를 적었으면 To-Be 가 빈(As-Is 만 있는) 매핑에 채움, 없으면 새 매핑 (A→X 가 있는데 A→Y 면 1:N 생성)
     "        To-Be 를 비웠는데 이 As-Is 가 이미 To-Be 까지 매핑돼 있으면 에러 (A→X 가 있는데 A 만 올림)
     "     ③ 그 밖 → 생성. 신규(As-Is 없음)는 ①로만 찾는다. 기존 매핑의 To-Be 를 바꾸는 건 화면에서
@@ -203,11 +203,13 @@ CLASS lhc_mapping IMPLEMENTATION.
             INSERT lv_row INTO TABLE lt_done.
 
           ELSEIF ls_val-AsisName IS NOT INITIAL.
-            " ② 같은 As-Is(소스 시스템·유형·이름)의 매핑 (신규 매핑은 ①로만 찾는다)
+            " ② 같은 구분·같은 As-Is(소스 시스템·유형·이름)의 매핑 (신규 매핑은 ①로만 찾는다)
+            "    구분까지 같아야 한다: 매핑(M) As-Is 줄에 모듈 대응(C) To-Be 가 채워지거나 그 반대가 되면 안 됨
             "    To-Be 까지 매핑된 건 / As-Is 만 있는 건(이 파일에서 아직 안 쓴)을 따로 센다
             CLEAR: lv_mapped, lv_free, ls_cand.
             LOOP AT lt_saved INTO ls_saved
-                 WHERE SrcSysId = ls_val-SrcSysId
+                 WHERE MapKind  = ls_val-MapKind
+                   AND SrcSysId = ls_val-SrcSysId
                    AND AsisType = ls_val-AsisType
                    AND AsisName = ls_val-AsisName.
               IF ls_saved-TobeName IS NOT INITIAL.
@@ -225,7 +227,7 @@ CLASS lhc_mapping IMPLEMENTATION.
             ELSEIF lv_free = 1.
               ls_target = ls_cand.                                 " As-Is 만 있는 매핑 → 그 건 수정 (To-Be 를 적었으면 채움)
             ELSEIF lv_free > 1.
-              APPEND |{ lv_row }행: 같은 As-Is({ ls_val-AsisName })로 To-Be 가 빈 매핑이 여러 건입니다 (구분·To-Be 유형 확인)| TO lt_error.
+              APPEND |{ lv_row }행: 같은 As-Is({ ls_val-AsisName })로 To-Be 가 빈 매핑이 여러 건입니다 (To-Be 유형 확인)| TO lt_error.
               CONTINUE.
             ENDIF.
             " 그 밖 → 아래에서 생성 (처음 보는 As-Is, 1:N 에 새 To-Be)

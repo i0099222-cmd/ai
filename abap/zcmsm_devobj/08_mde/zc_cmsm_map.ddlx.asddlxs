@@ -31,6 +31,8 @@ annotate entity ZC_CMSM_Map with
   @UI.hidden: true
   MapUuid;
 
+  // 목록 칸 순서: 등록번호 / 구분 / As-Is 모듈·유형·오브젝트 / To-Be 모듈·유형·오브젝트 / UI 종류 / 담당자
+  //   구분을 As-Is 앞에 둔다 — 구분에 따라 줄을 읽는 법이 달라서 (신규 = As-Is 빈칸, 모듈 대응 = 같은 시스템의 모듈 간)
   @UI.lineItem: [{ position: 10, importance: #HIGH },
                  { type: #FOR_ACTION, dataAction: 'uploadExcel', label: '엑셀 업로드' }]
   MapId;
@@ -50,18 +52,21 @@ annotate entity ZC_CMSM_Map with
   @UI.hidden: true
   SrcSysText;
 
-  @UI.textArrangement: #TEXT_ONLY
+  @UI: {
+    lineItem:       [{ position: 40 }],
+    textArrangement: #TEXT_ONLY
+  }
   AsisType;
 
   @UI.hidden: true
   AsisTypeText;
 
-  @UI.lineItem: [{ position: 30, importance: #HIGH }]
+  @UI.lineItem: [{ position: 50, importance: #HIGH }]
   AsisName;
 
   // As-Is 모듈: 상세에선 매핑 custom section(As-Is 칸)에 나온다
   @UI: {
-    lineItem:       [{ position: 65 }],
+    lineItem:       [{ position: 30 }],
     textArrangement: #TEXT_ONLY
   }
   AsisModule;
@@ -73,7 +78,7 @@ annotate entity ZC_CMSM_Map with
   TgtSysText;
 
   @UI: {
-    lineItem:       [{ position: 40 }],
+    lineItem:       [{ position: 70 }],
     selectionField: [{ position: 30 }],
     textArrangement: #TEXT_ONLY
   }
@@ -86,11 +91,11 @@ annotate entity ZC_CMSM_Map with
   @UI.hidden: true
   ObjType;
 
-  @UI.lineItem: [{ position: 50, importance: #HIGH }]
+  @UI.lineItem: [{ position: 80, importance: #HIGH }]
   TobeName;
 
   @UI: {
-    lineItem:       [{ position: 60 }],
+    lineItem:       [{ position: 90 }],
     selectionField: [{ position: 40 }],
     fieldGroup:     [{ qualifier: 'Ui', position: 10 }],
     textArrangement: #TEXT_ONLY
@@ -114,7 +119,7 @@ annotate entity ZC_CMSM_Map with
 
   // To-Be 모듈: 상세에선 매핑 custom section(To-Be 칸)에 나온다 (기본 정보에서 뺌)
   @UI: {
-    lineItem:       [{ position: 70 }],
+    lineItem:       [{ position: 60 }],
     selectionField: [{ position: 10 }],
     fieldGroup:     [{ qualifier: 'Header', position: 20 }],
     textArrangement: #TEXT_ONLY
@@ -128,7 +133,7 @@ annotate entity ZC_CMSM_Map with
   Description;
 
   @UI: {
-    lineItem:       [{ position: 80 }],
+    lineItem:       [{ position: 100 }],
     selectionField: [{ position: 50 }],
     fieldGroup:     [{ qualifier: 'General', position: 40 },
                      { qualifier: 'Header', position: 30 }]

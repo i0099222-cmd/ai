@@ -313,7 +313,7 @@ Service Binding 입력: `ZI_CMSM_SysSrvbVH` (`01_vh`) — Z로 시작하는 SRVB
 | --- | --- |
 | `ZI_CMSM_SourceTabVH` (`02_interface`) | 등록 구분 텍스트·드롭다운 (TOBE 매핑 To-Be / ASIS 매핑 As-Is / VH / SB OData 서비스 / TD 기술부채). 데이터가 있는 구분만 |
 | `ZC_CMSM_DevObject` (`04_projection`) | `ZI_CMSM_DevObject` 위 읽기 전용 C 뷰. 모듈·유형·시스템·등록 구분 텍스트, 검색(등록번호·개발 오브젝트·설명) |
-| `ZC_CMSM_DevObject` MDE (`08_mde`) | 목록: 등록 구분, 등록번호, 개발 오브젝트, 유형, 시스템, 모듈, 설명 / 필터: 등록 구분, 모듈, 유형, 시스템 / 정렬: 오브젝트 이름 → 구분 / 탭 variant `#Tab` "통합 조회" |
+| `ZC_CMSM_DevObject` MDE (`08_mde`) | 목록: 등록 구분, 등록번호, 개발 오브젝트, 매핑 상대(TOBE 줄 = As-Is, ASIS 줄 = To-Be — 같은 As-Is 가 1:N 으로 여러 줄일 때 구분), 유형, 시스템, 모듈, 설명 / 필터: 등록 구분, 모듈, 유형, 시스템 / 정렬: 오브젝트 이름 → 구분 / 탭 variant `#Tab` "통합 조회" |
 | 서비스 정의 | `expose ZC_CMSM_DevObject as DevObject;` 추가 |
 | manifest | `views.paths`에 `{ "key": "all", "entitySet": "DevObject", … }` + `navigation.DevObject` + 상세 route `DevObjectObjectPage` |
 

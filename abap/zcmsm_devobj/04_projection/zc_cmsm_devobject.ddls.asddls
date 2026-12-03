@@ -56,6 +56,8 @@ define view entity ZC_CMSM_DevObject
       SapModule,
       @EndUserText.label: '모듈 내역'
       _SapModule.Text      as SapModuleText,
+      // 매핑 줄의 상대편 오브젝트 (TOBE 줄 = As-Is, ASIS 줄 = To-Be). 검색 대상은 아님 — 넣으면 As-Is 로 검색할 때 To-Be 줄까지 나와 더 많아진다
+      PairObj,
 
       /* 공통 */
       @Consumption.valueHelpDefinition: [{ entity: { name: 'ZI_CMSM_UserVH', element: 'UserId' } }]

@@ -57,7 +57,7 @@ define view entity ZI_CMSM_DevObject
       LastChangedAt
 }
 where
-  TobeName <> ''      // As-Is 만 있는 매핑(모듈 대응에서 To-Be 를 아직 안 채운 것)은 To-Be 줄 없음
+  TobeName <> ''      // As-Is 만 있는 매핑(모듈 간 매핑에서 To-Be 를 아직 안 채운 것)은 To-Be 줄 없음
 union all select from ZI_CMSM_Map
 {
   key MapUuid                                   as SourceUuid,
@@ -67,7 +67,7 @@ union all select from ZI_CMSM_Map
       cast( MapId as abap.char( 10 ) )          as SourceId,
       cast( SrcSysId as abap.char( 8 ) )        as SysId,
       cast( AsisType as abap.char( 10 ) )       as ObjType,
-      // As-Is 줄의 모듈 = As-Is 모듈 (비어 있으면 To-Be 모듈 — As-Is 모듈이 생기기 전 데이터)
+      // As-Is 줄의 모듈 = 요청 모듈 (모듈 간 매핑만 있음. 매핑(M)은 비어 있어서 담당 모듈)
       case when AsisModule <> '' then AsisModule else SapModule end as SapModule,
       cast( OwnerId as abap.char( 12 ) )        as OwnerId,
       cast( ObjCreator as abap.char( 40 ) )     as ObjCreator,

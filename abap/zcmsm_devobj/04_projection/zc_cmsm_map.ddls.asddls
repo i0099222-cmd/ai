@@ -36,7 +36,7 @@ define root view entity ZC_CMSM_Map
       @Consumption.valueHelpDefinition: [{ entity: { name: 'ZI_CMSM_ModuleVH', element: 'Value' } }]
       @ObjectModel.text.element: [ 'AsisModuleText' ]
       AsisModule,
-      @EndUserText.label: 'As-Is 모듈 내역'
+      @EndUserText.label: '요청 모듈 내역'
       _AsisModule.Text as AsisModuleText,
       @Consumption.valueHelpDefinition: [{ entity: { name: 'ZI_CMSM_SysId', element: 'SysId' } }]
       @ObjectModel.text.element: [ 'TgtSysText' ]
@@ -67,7 +67,7 @@ define root view entity ZC_CMSM_Map
       @Consumption.valueHelpDefinition: [{ entity: { name: 'ZI_CMSM_ModuleVH', element: 'Value' } }]
       @ObjectModel.text.element: [ 'SapModuleText' ]
       SapModule,
-      @EndUserText.label: 'To-Be 모듈 내역'
+      @EndUserText.label: '담당 모듈 내역'
       _SapModule.Text as SapModuleText,
       @Search.defaultSearchElement: true
       @Search.fuzzinessThreshold: 0.8

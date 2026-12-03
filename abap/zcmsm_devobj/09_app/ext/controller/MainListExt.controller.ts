@@ -13,7 +13,7 @@ import MessageToast from "sap/m/MessageToast";
   - 다른 탭(요청·매핑 …)의 행은 원래대로
   - 매핑 탭 '업로드 양식 다운로드' 버튼 (manifest custom action → downloadMappingForUpload)
       선택한 매핑 줄을 업로드 템플릿과 같은 형식(1행 컬럼명, 2행 필드명, 3행부터 코드값, 시트 '업로드')으로 내려준다
-      대응 모듈 담당자가 To-Be 모듈·유형·오브젝트만 적어 '엑셀 업로드'로 다시 올리는 용도 (백엔드 수정 없음)
+      대응 모듈 담당자가 담당 모듈·To-Be 유형·오브젝트만 적어 '엑셀 업로드'로 다시 올리는 용도 (백엔드 수정 없음)
   - 위치: webapp/ext/controller/MainListExt.controller.ts
     manifest: sap.ui5.extends.extensions.sap.ui.controllerExtensions 에 등록 (09_app/manifest.routing.sample.json)
 */
@@ -26,7 +26,7 @@ const MAP_UPLOAD_COLUMNS: { label: string; field: string }[] = [
 	{ label: "소스 시스템", field: "SrcSysId" },
 	{ label: "As-Is 유형", field: "AsisType" },
 	{ label: "As-Is 오브젝트", field: "AsisName" },
-	{ label: "As-Is 모듈", field: "AsisModule" },
+	{ label: "요청 모듈", field: "AsisModule" },
 	{ label: "타겟 시스템", field: "TgtSysId" },
 	{ label: "To-Be 유형", field: "TobeType" },
 	{ label: "To-Be 오브젝트", field: "TobeName" },
@@ -35,7 +35,7 @@ const MAP_UPLOAD_COLUMNS: { label: string; field: string }[] = [
 	{ label: "Semantic Object-Action", field: "SemObjAction" },
 	{ label: "React 앱 이름", field: "ReactApp" },
 	{ label: "URI", field: "UiUri" },
-	{ label: "To-Be 모듈", field: "SapModule" },
+	{ label: "담당 모듈", field: "SapModule" },
 	{ label: "설명", field: "Description" },
 	{ label: "담당자", field: "OwnerId" },
 	{ label: "오브젝트 생성자", field: "ObjCreator" },

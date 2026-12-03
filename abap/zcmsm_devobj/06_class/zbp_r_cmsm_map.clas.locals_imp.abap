@@ -13,11 +13,11 @@ ENDCLASS.
 "!
 "! 입력 규칙
 "!   구분 매핑(M): 소스 시스템·As-Is 유형·As-Is 오브젝트 필수 / 신규(N): As-Is 잠금(값 비움)
-"!   구분 모듈 대응(C): 같은 시스템 안에서 As-Is 모듈의 오브젝트 → 대응하는 다른 모듈 오브젝트
-"!     As-Is 처럼 소스 시스템·유형·오브젝트 필수 + As-Is 모듈 필수, As-Is 모듈 ≠ To-Be 모듈
+"!   구분 모듈 간 매핑(C): 같은 시스템 안에서 요청 모듈의 오브젝트(As-Is) → 대응하는 담당 모듈 오브젝트(To-Be)
+"!     As-Is 처럼 소스 시스템·유형·오브젝트 필수 + 요청 모듈 필수, 요청 모듈 ≠ 담당 모듈
 "!     To-Be 시스템은 잠그고 소스 시스템과 같게 채운다
 "!     To-Be 는 선택 — 한 모듈이 As-Is 만 먼저 등록하고, 대응 모듈 담당자가 나중에 채운다 (To-Be 오브젝트를 적으면 유형·모듈 필수)
-"!   모듈: As-Is 모듈(AsisModule, M 이면 선택) / To-Be 모듈(SapModule, 항상 필수)
+"!   모듈: 요청 모듈(AsisModule) = 모듈 간 매핑(C)에서만 (M·N 은 잠금, 값 비움) / 담당 모듈(SapModule) = 모든 구분
 "!   To-Be 유형 T-code: UI 종류 필수, 그 외: UI 필드 전부 잠금(값 비움)
 "!     Fiori  : Semantic Object-Action 필수, Fiori 앱 ID·URI 선택
 "!     React  : React 앱 이름·URI 필수
@@ -32,7 +32,7 @@ CLASS lhc_mapping DEFINITION INHERITING FROM cl_abap_behavior_handler.
       BEGIN OF gc_kind,
         mapping TYPE c LENGTH 1 VALUE 'M',
         new     TYPE c LENGTH 1 VALUE 'N',
-        module  TYPE c LENGTH 1 VALUE 'C',     " 모듈 대응 (같은 시스템)
+        module  TYPE c LENGTH 1 VALUE 'C',     " 모듈 간 매핑 (같은 시스템)
       END OF gc_kind,
 
       BEGIN OF gc_ui,
@@ -89,7 +89,7 @@ CLASS lhc_mapping IMPLEMENTATION.
     "   DRM 풀기 → itab 변환 → 행마다 '있으면 수정, 없으면 생성' → 에러가 하나라도 있으면 한 건도 안 올림
     "   같은 매핑 찾기 (저장된 매핑을 SELECT 해 두고 칸 단위로 비교):
     "     ① 6개 키(구분·소스 시스템·As-Is 유형·As-Is·To-Be 유형·To-Be)가 모두 같은 매핑 → 그 건의 나머지 칸 수정
-    "     ② 없으면 같은 구분·같은 As-Is(소스 시스템·유형·이름)의 매핑으로 (구분이 다르면 남의 매핑 — 매핑(M)과 모듈 대응(C)은 섞지 않는다)
+    "     ② 없으면 같은 구분·같은 As-Is(소스 시스템·유형·이름)의 매핑으로 (구분이 다르면 남의 매핑 — 매핑(M)과 모듈 간 매핑(C)은 섞지 않는다)
     "        To-Be 를 적었으면 To-Be 가 빈(As-Is 만 있는) 매핑에 채움, 없으면 새 매핑 (A→X 가 있는데 A→Y 면 1:N 생성)
     "        To-Be 를 비웠는데 이 As-Is 가 이미 To-Be 까지 매핑돼 있으면 에러 (A→X 가 있는데 A 만 올림)
     "     ③ 그 밖 → 생성. 신규(As-Is 없음)는 ①로만 찾는다. 기존 매핑의 To-Be 를 바꾸는 건 화면에서
@@ -186,6 +186,10 @@ CLASS lhc_mapping IMPLEMENTATION.
           IF ls_val-MapKind IS INITIAL.
             ls_val-MapKind = COND #( WHEN ls_val-AsisName IS INITIAL THEN gc_kind-new ELSE gc_kind-mapping ).
           ENDIF.
+          " 요청 모듈은 모듈 간 매핑(C)에서만 쓴다 — 매핑·신규 행에 적혀 있어도 버린다
+          IF ls_val-MapKind <> gc_kind-module.
+            CLEAR ls_val-AsisModule.
+          ENDIF.
 
           CLEAR ls_target.
           IF lv_pass = 1.
@@ -204,7 +208,7 @@ CLASS lhc_mapping IMPLEMENTATION.
 
           ELSEIF ls_val-AsisName IS NOT INITIAL.
             " ② 같은 구분·같은 As-Is(소스 시스템·유형·이름)의 매핑 (신규 매핑은 ①로만 찾는다)
-            "    구분까지 같아야 한다: 매핑(M) As-Is 줄에 모듈 대응(C) To-Be 가 채워지거나 그 반대가 되면 안 됨
+            "    구분까지 같아야 한다: 매핑(M) As-Is 줄에 모듈 간 매핑(C) To-Be 가 채워지거나 그 반대가 되면 안 됨
             "    To-Be 까지 매핑된 건 / As-Is 만 있는 건(이 파일에서 아직 안 쓴)을 따로 센다
             CLEAR: lv_mapped, lv_free, ls_cand.
             LOOP AT lt_saved INTO ls_saved
@@ -344,17 +348,15 @@ CLASS lhc_mapping IMPLEMENTATION.
         %field-SrcSysId     = lv_asis_fc
         %field-AsisType     = lv_asis_fc
         %field-AsisName     = lv_asis_fc
-        " As-Is 모듈: 모듈 대응 필수 / 매핑 선택 / 신규 잠금
+        " 요청 모듈: 모듈 간 매핑만 (필수), 매핑·신규는 잠금 — 담당 모듈(SapModule)만 쓴다
         %field-AsisModule   = COND #( WHEN ls_map-MapKind = gc_kind-module
                                       THEN if_abap_behv=>fc-f-mandatory
-                                      WHEN lv_asis = abap_true
-                                      THEN if_abap_behv=>fc-f-unrestricted
                                       ELSE if_abap_behv=>fc-f-read_only )
-        " To-Be 시스템: 모듈 대응은 같은 시스템이라 잠금 (소스 시스템 값이 들어간다)
+        " To-Be 시스템: 모듈 간 매핑은 같은 시스템이라 잠금 (소스 시스템 값이 들어간다)
         %field-TgtSysId     = COND #( WHEN ls_map-MapKind = gc_kind-module
                                       THEN if_abap_behv=>fc-f-read_only
                                       ELSE if_abap_behv=>fc-f-unrestricted )
-        " To-Be 유형·오브젝트·모듈: 모듈 대응은 선택 (As-Is 만 먼저 등록), 그 외 필수
+        " To-Be 유형·오브젝트·담당 모듈: 모듈 간 매핑은 선택 (As-Is 만 먼저 등록), 그 외 필수
         %field-TobeType     = lv_tobe_fc
         %field-TobeName     = lv_tobe_fc
         %field-SapModule    = lv_tobe_fc
@@ -429,7 +431,9 @@ CLASS lhc_mapping IMPLEMENTATION.
         WHEN gc_kind-new.
           CLEAR: ls_new-SrcSysId, ls_new-AsisType, ls_new-AsisName, ls_new-AsisModule.
         WHEN gc_kind-module.
-          ls_new-TgtSysId = ls_map-SrcSysId.     " 모듈 대응은 같은 시스템
+          ls_new-TgtSysId = ls_map-SrcSysId.     " 모듈 간 매핑은 같은 시스템
+        WHEN OTHERS.
+          CLEAR ls_new-AsisModule.               " 요청 모듈은 모듈 간 매핑에서만 (C → M 으로 바꾸면 비움)
       ENDCASE.
 
       IF ls_map-TobeType <> gc_type_tcode.
@@ -526,7 +530,7 @@ CLASS lhc_mapping IMPLEMENTATION.
       IF ls_map-MapKind IS INITIAL.
         APPEND VALUE #( field = `MAPKIND`   text = `구분을 선택하세요.` ) TO lt_missing.
       ENDIF.
-      " To-Be: 모듈 대응은 As-Is 만 먼저 등록할 수 있다 — To-Be 오브젝트를 적었을 때만 유형·모듈 필수
+      " To-Be: 모듈 간 매핑은 As-Is 만 먼저 등록할 수 있다 — To-Be 오브젝트를 적었을 때만 유형·담당 모듈 필수
       IF ls_map-MapKind <> gc_kind-module OR ls_map-TobeName IS NOT INITIAL.
         IF ls_map-TobeType IS INITIAL.
           APPEND VALUE #( field = `TOBETYPE`  text = `To-Be 유형을 선택하세요.` ) TO lt_missing.
@@ -535,7 +539,7 @@ CLASS lhc_mapping IMPLEMENTATION.
           APPEND VALUE #( field = `TOBENAME`  text = `To-Be 오브젝트를 입력하세요.` ) TO lt_missing.
         ENDIF.
         IF ls_map-SapModule IS INITIAL.
-          APPEND VALUE #( field = `SAPMODULE` text = `To-Be 모듈을 선택하세요.` ) TO lt_missing.
+          APPEND VALUE #( field = `SAPMODULE` text = `담당 모듈을 선택하세요.` ) TO lt_missing.
         ENDIF.
       ENDIF.
 
@@ -551,12 +555,12 @@ CLASS lhc_mapping IMPLEMENTATION.
         ENDIF.
       ENDIF.
 
-      " 모듈 대응: As-Is 모듈 필수, To-Be 모듈과 달라야 한다
+      " 모듈 간 매핑: 요청 모듈 필수, 담당 모듈과 달라야 한다
       IF ls_map-MapKind = gc_kind-module.
         IF ls_map-AsisModule IS INITIAL.
-          APPEND VALUE #( field = `ASISMODULE` text = `모듈 대응이면 As-Is 모듈을 선택하세요.` ) TO lt_missing.
+          APPEND VALUE #( field = `ASISMODULE` text = `모듈 간 매핑이면 요청 모듈을 선택하세요.` ) TO lt_missing.
         ELSEIF ls_map-SapModule IS NOT INITIAL AND ls_map-AsisModule = ls_map-SapModule.
-          APPEND VALUE #( field = `ASISMODULE` text = `모듈 대응이면 As-Is 모듈과 To-Be 모듈이 달라야 합니다.` ) TO lt_missing.
+          APPEND VALUE #( field = `ASISMODULE` text = `요청 모듈과 담당 모듈이 달라야 합니다.` ) TO lt_missing.
         ENDIF.
       ENDIF.
 

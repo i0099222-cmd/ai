@@ -28,7 +28,7 @@ authorization master ( global )
   field ( mandatory )
       MapKind;
 
-  // 구분이 신규면 As-Is 잠금 / 모듈 대응이면 As-Is 모듈 필수·To-Be 시스템 잠금(= As-Is 시스템)·To-Be 선택(As-Is 만 먼저 등록)
+  // 구분이 신규면 As-Is 잠금 / 요청 모듈은 모듈 간 매핑일 때만 (필수, 그 외 잠금) / 모듈 간 매핑이면 To-Be 시스템 잠금(= As-Is 시스템)·To-Be 선택(As-Is 만 먼저 등록)
   // To-Be가 T-code일 때만 UI / UI 종류별로 입력칸
   field ( features : instance )
       SrcSysId,

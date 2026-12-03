@@ -5,9 +5,10 @@
   - macros:Field 는 편집 모드·수정 권한(feature control)·값 도움말·텍스트 표시를 FE 기본처럼 따른다
     (구분 = 신규면 As-Is 칸이 잠기는 것도 그대로)
   - 필수 별표(*)는 이 방식에선 자동이 아니라 라벨의 required 로 직접 단다:
-    As-Is 시스템·유형·오브젝트 = 편집 중이고 구분이 신규(N)가 아닐 때, As-Is 모듈 = 편집 중이고 구분이 모듈 대응(C)일 때,
-    To-Be 모듈·유형·오브젝트 = 편집 중이고 구분이 모듈 대응(C)이 아닐 때 (C 는 As-Is 만 먼저 등록할 수 있어 선택)
-  - 모듈 대응(C)은 같은 시스템이라 To-Be 시스템은 잠기고 As-Is 시스템과 같게 저장된다
+    As-Is 시스템·유형·오브젝트 = 편집 중이고 구분이 신규(N)가 아닐 때, 요청 모듈 = 편집 중이고 구분이 모듈 간 매핑(C)일 때,
+    담당 모듈·To-Be 유형·오브젝트 = 편집 중이고 구분이 모듈 간 매핑(C)이 아닐 때 (C 는 As-Is 만 먼저 등록할 수 있어 선택)
+  - 요청 모듈은 모듈 간 매핑(C)에서만 쓴다 → 구분이 C 일 때만 보인다 (매핑·신규는 담당 모듈만)
+  - 모듈 간 매핑(C)은 같은 시스템이라 To-Be 시스템은 잠기고 As-Is 시스템과 같게 저장된다
   - 위치: webapp/ext/fragment/Mapping.fragment.xml  /  manifest template: "<앱 ID>.ext.fragment.Mapping"
 -->
 <core:FragmentDefinition
@@ -24,9 +25,12 @@
              required="{= ${ui>/isEditable} === true &amp;&amp; ${MapKind} !== 'N' }"/>
       <macros:Field id="mapAsisSysField" metaPath="SrcSysId"/>
 
-      <Label id="mapAsisModuleLabel" text="모듈" class="sapUiSmallMarginTop"
-             required="{= ${ui>/isEditable} === true &amp;&amp; ${MapKind} === 'C' }"/>
-      <macros:Field id="mapAsisModuleField" metaPath="AsisModule"/>
+      <!-- 요청 모듈: 모듈 간 매핑(C)일 때만 (그 외엔 잠긴 빈 칸이라 라벨만 남지 않게 통째로 숨김) -->
+      <VBox id="mapAsisModuleBox" width="100%" visible="{= ${MapKind} === 'C' }">
+        <Label id="mapAsisModuleLabel" text="요청 모듈" class="sapUiSmallMarginTop"
+               required="{= ${ui>/isEditable} === true }"/>
+        <macros:Field id="mapAsisModuleField" metaPath="AsisModule"/>
+      </VBox>
 
       <Label id="mapAsisTypeLabel" text="유형" class="sapUiSmallMarginTop"
              required="{= ${ui>/isEditable} === true &amp;&amp; ${MapKind} !== 'N' }"/>
@@ -43,7 +47,7 @@
       <Label id="mapTobeSysLabel" text="시스템" class="sapUiSmallMarginTop"/>
       <macros:Field id="mapTobeSysField" metaPath="TgtSysId"/>
 
-      <Label id="mapTobeModuleLabel" text="모듈" class="sapUiSmallMarginTop"
+      <Label id="mapTobeModuleLabel" text="담당 모듈" class="sapUiSmallMarginTop"
              required="{= ${ui>/isEditable} === true &amp;&amp; ${MapKind} !== 'C' }"/>
       <macros:Field id="mapTobeModuleField" metaPath="SapModule"/>
 

@@ -498,24 +498,24 @@ XCO로 읽는 것 (SAP abap-cheat-sheets 예제로 확인한 API)
 | MOD | 표준 수정 (Modification) | D |
 | ETC | 기타 | — |
 
-## 매핑 구분 C: 모듈 대응 (같은 시스템)
+## 매핑 구분 C: 모듈 간 매핑 (같은 시스템)
 
 As-Is/To-Be(시스템 전환) 매핑은 그대로 두고, 같은 시스템 안에서 **한 모듈의 오브젝트에 대응하는 다른 모듈 오브젝트**를 같은 매핑 탭에 등록한다. 예: MM 의 `ZMM_TABL` → FI 에서 대응해 쓰는 `ZFI_TABL`.
 
 | 구분 | 뜻 | 시스템 | 모듈 |
 |---|---|---|---|
-| M 매핑 | 시스템 전환 (ECC → S/4) | 소스 ≠ 타겟 | As-Is 모듈 선택, To-Be 모듈 필수 |
-| N 신규 | To-Be 만 | 타겟만 | To-Be 모듈 필수 (As-Is 칸 잠금) |
-| C 모듈 대응 | 같은 시스템의 모듈 간 대응 | 타겟 = 소스 (잠금, 자동) | As-Is 모듈 필수, To-Be 모듈과 달라야 함 |
+| M 매핑 | 시스템 전환 (ECC → S/4) | 소스 ≠ 타겟 | 담당 모듈 필수 (요청 모듈 잠금·숨김) |
+| N 신규 | To-Be 만 | 타겟만 | 담당 모듈 필수 (As-Is 칸 잠금) |
+| C 모듈 간 매핑 | 같은 시스템의 모듈 간 대응 | 타겟 = 소스 (잠금, 자동) | 요청 모듈 필수, 담당 모듈과 달라야 함 |
 
-- 테이블 `ZTCMSM00190`(+ 초안 테이블 `ZTCMSM00190_D`)에 `ASISMODULE`(To-Be 모듈 `SAPMODULE`과 같은 데이터 요소) 추가, 도메인 `ZDO_DM_MAP_KIND`에 고정값 `C 모듈 대응` 추가
-- 모듈 칸 둘: As-Is 모듈 `AsisModule`(새로), To-Be 모듈 `SapModule`(기존 '모듈' — 라벨만 'To-Be 모듈'). 상세 화면에선 매핑 custom section 의 As-Is·To-Be 칸에 하나씩 (기본 정보에서 뺌)
-- 기능 제어: As-Is 모듈 = C 필수 / M 선택 / N 잠금, 타겟 시스템 = C 잠금. `clearUnusedFields`가 C 면 타겟 시스템 = 소스 시스템, N 이면 As-Is 모듈도 비운다 (트리거에 `SrcSysId` 추가, side effect `SrcSysId affects TgtSysId`)
-- `validateMandatory`: C 면 As-Is 모듈 필수 + To-Be 모듈과 같으면 에러
-- 1:N·구성요소 매핑·엑셀 업로드·중복 검증·통합 조회는 기존 것을 그대로 쓴다. 통합 조회 As-Is 줄의 모듈은 As-Is 모듈 (비었으면 To-Be 모듈 — 예전 데이터) → 모듈 필터로 MM 을 고르면 MM 쪽, FI 를 고르면 FI 쪽 오브젝트가 나온다
-- 엑셀 템플릿 매핑 시트에 'As-Is 모듈' 칸 (As-Is 오브젝트 다음). 칸 순서가 바뀌었으니 예전 템플릿은 쓰지 않는다
-- To-Be는 C 면 선택: 한 모듈(예: MM)이 As-Is 만 먼저 등록하고, 대응 모듈 담당자가 나중에 채운다. To-Be 오브젝트를 적으면 To-Be 유형·모듈 필수 (BDEF 정적 필수에서 기능 제어로 옮김: C 면 선택, 그 외 필수). 통합 조회 To-Be 줄은 To-Be 가 있을 때만 (`where TobeName <> ''`)
-- 대응 모듈 담당자 흐름: 매핑 목록에서 As-Is 줄 선택 → **'업로드 양식 다운로드'** → To-Be 모듈·유형·오브젝트만 적어 '엑셀 업로드'. As-Is 만 있던 줄이면 그 줄이 채워지고, 이미 채워진 줄이면 새 줄(1:N) — 업로드 규칙 ②·③ 그대로
+- 테이블 `ZTCMSM00190`(+ 초안 테이블 `ZTCMSM00190_D`)에 `ASISMODULE`(담당 모듈 `SAPMODULE`과 같은 데이터 요소) 추가, 도메인 `ZDO_DM_MAP_KIND`에 고정값 `C 모듈 간 매핑` 추가
+- 모듈 칸 둘: 요청 모듈 `AsisModule`(새로, C 에서만), 담당 모듈 `SapModule`(기존 '모듈' — 라벨만 '담당 모듈', 모든 구분). 상세 화면에선 매핑 custom section 의 As-Is·To-Be 칸에 하나씩 (기본 정보에서 뺌). 요청 모듈은 구분이 C 일 때만 보인다 (fragment `visible`)
+- 기능 제어: 요청 모듈 = C 필수 / M·N 잠금, 타겟 시스템 = C 잠금. `clearUnusedFields`가 C 면 타겟 시스템 = 소스 시스템, M·N 이면 요청 모듈을 비운다 (엑셀 업로드도 C 가 아닌 행의 요청 모듈은 버림) (트리거에 `SrcSysId` 추가, side effect `SrcSysId affects TgtSysId`)
+- `validateMandatory`: C 면 요청 모듈 필수 + 담당 모듈과 같으면 에러
+- 1:N·구성요소 매핑·엑셀 업로드·중복 검증·통합 조회는 기존 것을 그대로 쓴다. 통합 조회 As-Is 줄의 모듈은 요청 모듈 (매핑(M)은 비어 있어서 담당 모듈) → 모듈 필터로 MM 을 고르면 MM 쪽, FI 를 고르면 FI 쪽 오브젝트가 나온다
+- 엑셀 템플릿 매핑 시트에 '요청 모듈' 칸 (As-Is 오브젝트 다음), 기존 '모듈'은 '담당 모듈'. 칸 순서가 바뀌었으니 예전 템플릿은 쓰지 않는다
+- To-Be는 C 면 선택: 한 모듈(예: MM)이 As-Is 만 먼저 등록하고, 대응 모듈 담당자가 나중에 채운다. To-Be 오브젝트를 적으면 To-Be 유형·담당 모듈 필수 (BDEF 정적 필수에서 기능 제어로 옮김: C 면 선택, 그 외 필수). 통합 조회 To-Be 줄은 To-Be 가 있을 때만 (`where TobeName <> ''`)
+- 대응 모듈 담당자 흐름: 매핑 목록에서 As-Is 줄 선택 → **'업로드 양식 다운로드'** → 담당 모듈·To-Be 유형·오브젝트만 적어 '엑셀 업로드'. As-Is 만 있던 줄이면 그 줄이 채워지고, 이미 채워진 줄이면 새 줄(1:N) — 업로드 규칙 ②·③ 그대로
   - 버튼은 RAP 액션이 아니라 화면 버튼(manifest `controlConfiguration` → `/Mapping/@…LineItem` `actions`, `requiresSelection`) + 목록 컨트롤러 확장 `downloadMappingForUpload`. 선택한 줄 값을 `requestProperty`로 받아 UI5 `sap/ui/export/Spreadsheet`로 업로드 형식(1행 컬럼명, 2행 필드명, 3행부터 코드값, 시트 '업로드') xlsx 를 만든다. Fiori 기본 내보내기는 라벨·텍스트·화면 칸 순서라 그대로 못 올린다
   - 칸 순서는 업로드 구조(`ty_sheet_data`)·템플릿과 같아야 한다 (`MAP_UPLOAD_COLUMNS`)
 
@@ -554,7 +554,7 @@ As-Is/To-Be(시스템 전환) 매핑은 그대로 두고, 같은 시스템 안�
 3. 에러가 하나라도 있으면 한 건도 안 올린다
 4. 없으면 `MODIFY ENTITIES … IN LOCAL MODE` 한 번에 `CREATE FIELDS ( … ) WITH lt_create` + `UPDATE FIELDS ( … ) WITH lt_update` (활성 데이터, `%is_draft = off`). 수정은 엑셀에 값이 있는 칸만: 저장된 건을 SELECT 할 때 수정 칸까지 읽어 두고, 엑셀 빈 칸은 저장된 값으로 채운 뒤(`ASSIGN COMPONENT` 칸 번호로) 나열한 칸을 다 넘긴다 — `UPDATE FIELDS`는 값이 비어도 나열한 칸을 덮어쓰기 때문. 찾을 때 쓴 키 칸(매핑 구분·소스 시스템·As-Is, VH 시스템 ID·이름, SB 시스템 ID·이름, 기술부채 유형·오브젝트)은 목록에 안 넣어서 안 바뀐다. 필수·코드값·존재 확인과 채번·기본값은 저장할 때 BO가 한다 (그 메시지엔 행 번호가 없다). 성공 메시지('업로드 완료')는 업로드 때만 (화면 저장엔 건수 0이라 안 뜸) 액션이 아니라 saver `save_modified`에서 띄운다 — 액션 시점은 저장 검증 전이라 거기서 띄우면 검증에 걸릴 때 성공·실패가 같이 나온다. 액션은 Local Types 맨 위 `lcl_upload=>count`(핸들러·saver 공용 static 변수)에 건수만 남기고, 저장이 끝나면(검증 통과) saver가 `reported-%other`로 성공 메시지를 붙인다. 그래서 매핑·VH·SB·기술부채 BDEF도 `managed with additional save` + saver `lsc_zr_cmsm_*` (요청은 메일 saver에 추가)
 
-- 매핑 같은 건 찾기 (엑셀을 두 번 돈다 — 행 순서와 상관없이 같은 결과): 1번째 = 6개 키(구분·소스 시스템·As-Is 유형·As-Is·To-Be 유형·To-Be)가 모두 같은 저장된 매핑이 있는 행 → 그 건의 나머지 칸 수정. 2번째 = 나머지 행을 같은 구분·소스 시스템·As-Is 유형·As-Is의 매핑으로 (구분이 다르면 안 봄 — 매핑(M)과 모듈 대응(C)은 섞지 않는다): To-Be를 적었으면 To-Be가 빈(As-Is만 있는) 매핑에 채우고, 없으면 생성 (A→X가 있는데 A→Y면 1:N 새 매핑), To-Be를 비웠는데 그 As-Is가 이미 To-Be까지 매핑돼 있으면 에러 (A→X가 있는데 A만 올림 — 고칠지 새로 만들지 모름). 기존 매핑의 To-Be를 바꾸는 건 화면에서. 구분을 비우면 As-Is가 있으면 M, 없으면 N. 수정할 때 구분은 기존 그대로. 신규(As-Is 없음)는 6개 키로만 찾는다. 편집 중(초안)인 건은 잠금 에러
+- 매핑 같은 건 찾기 (엑셀을 두 번 돈다 — 행 순서와 상관없이 같은 결과): 1번째 = 6개 키(구분·소스 시스템·As-Is 유형·As-Is·To-Be 유형·To-Be)가 모두 같은 저장된 매핑이 있는 행 → 그 건의 나머지 칸 수정. 2번째 = 나머지 행을 같은 구분·소스 시스템·As-Is 유형·As-Is의 매핑으로 (구분이 다르면 안 봄 — 매핑(M)과 모듈 간 매핑(C)은 섞지 않는다): To-Be를 적었으면 To-Be가 빈(As-Is만 있는) 매핑에 채우고, 없으면 생성 (A→X가 있는데 A→Y면 1:N 새 매핑), To-Be를 비웠는데 그 As-Is가 이미 To-Be까지 매핑돼 있으면 에러 (A→X가 있는데 A만 올림 — 고칠지 새로 만들지 모름). 기존 매핑의 To-Be를 바꾸는 건 화면에서. 구분을 비우면 As-Is가 있으면 M, 없으면 N. 수정할 때 구분은 기존 그대로. 신규(As-Is 없음)는 6개 키로만 찾는다. 편집 중(초안)인 건은 잠금 에러
 - 요청 업로드는 줄마다 담당자 메일이 간다
 - 기술부채 `debtcat`(부채 구분)은 BO에 필드가 생기면 `CREATE FIELDS`에 추가
 - 파일 선택 팝업: root abstract entity + 추상 BDEF + `deep parameter` 조합이 필요하다 (PCE 2023 이상, 최근 UI5). 그래도 텍스트 칸이면 릴리스·UI5 버전 문제 — 프로젝트에서 이미 쓰는 업로드 방식(UI5 FileUploader 확장 등)에 맞추고 핸들러 로직은 그대로 쓴다

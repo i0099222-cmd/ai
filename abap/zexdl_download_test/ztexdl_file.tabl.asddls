@@ -1,10 +1,10 @@
-@EndUserText.label : '엑셀 다운로드 테스트 - 임시 파일 (2번)'
+@EndUserText.label : '엑셀 다운로드 테스트 - 저장된 엑셀 파일'
 @AbapCatalog.enhancement.category : #NOT_EXTENSIBLE
 @AbapCatalog.tableCategory : #TRANSPARENT
 @AbapCatalog.deliveryClass : #A
 @AbapCatalog.dataMaintenance : #RESTRICTED
-// 2번(임시 테이블 → OData GET) 용. 3번은 이 테이블을 쓰지 않고, 액션을 붙일 BO 루트로만 빌린다
-// 필드명은 CDS 이름에서 대소문자만 다르게 → BDEF 'mapping … corresponding' 으로 자동 매핑
+// '이미 DB 에 엑셀이 있다'를 흉내 내는 테스트용 테이블. 데이터는 ZCL_EXDL_TEST_DATA (F9) 로 넣는다
+// 실제 테이블로 테스트할 땐 이 테이블은 안 만들고 CDS·BDEF 의 테이블 이름만 바꾼다
 define table ztexdl_file {
   key client             : abap.clnt not null;
   key fileuuid           : sysuuid_x16 not null;
@@ -14,5 +14,4 @@ define table ztexdl_file {
   filesize               : abap.int4;
   createdby              : abp_creation_user;
   createdat              : abp_creation_tstmpl;
-  locallastchangedat     : abp_locinst_lastchange_tstmpl;
 }

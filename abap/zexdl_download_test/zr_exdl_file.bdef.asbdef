@@ -1,0 +1,30 @@
+// 엑셀 다운로드 방식 테스트 — 2번·3번을 한 BO 에서
+managed implementation in class zbp_r_exdl_file unique;
+strict ( 2 );
+
+define behavior for ZR_EXDL_File alias ExcelFile
+persistent table ztexdl_file
+lock master
+authorization master ( global )
+etag master LocalLastChangedAt
+{
+  create;
+  delete;
+
+  field ( readonly )
+      FileUuid,
+      CreatedBy,
+      CreatedAt,
+      LocalLastChangedAt;
+
+  field ( numbering : managed )
+      FileUuid;
+
+  // 2번: 엑셀 생성 → 이 테이블에 저장 → 키 반환. 웹은 …/ExcelFile(FileUuid=…)/Content 를 GET
+  static action prepareExcel parameter ZA_EXDL_Param result [1] ZA_EXDL_FileKey;
+
+  // 3번: 엑셀 생성 → 응답(JSON)에 바이너리를 그대로. 저장 안 함
+  static action exportExcel  parameter ZA_EXDL_Param result [1] ZA_EXDL_FileBin;
+
+  mapping for ztexdl_file corresponding;
+}

@@ -1,0 +1,5 @@
+@EndUserText.label: '엑셀 다운로드 방식 테스트'
+// 테스트라 프로젝션(C) 없이 R 을 바로 노출. 바인딩: ZUI_EXDL_TEST_O4 (OData V4 - UI)
+define service ZUI_EXDL_TEST {
+  expose ZR_EXDL_File as ExcelFile;
+}

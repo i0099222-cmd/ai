@@ -1,0 +1,277 @@
+{
+  "_type": "export",
+  "__export_format": 4,
+  "__export_date": "2026-12-04T00:00:00.000Z",
+  "__export_source": "insomnia.desktop.app:v10.0.0",
+  "resources": [
+    {
+      "_id": "wrk_exdl",
+      "parentId": null,
+      "modified": 1764806400000,
+      "created": 1764806400000,
+      "name": "엑셀 다운로드 테스트 (2번·3번)",
+      "description": "DB 에 저장된 엑셀을 2번(GET 스트림) / 3번(POST 액션)으로 받아 비교. 정리 문서: 엑셀다운로드_테스트_정리.md",
+      "scope": "collection",
+      "_type": "workspace"
+    },
+    {
+      "_id": "env_exdl_base",
+      "parentId": "wrk_exdl",
+      "modified": 1764806400000,
+      "created": 1764806400000,
+      "name": "Base Environment",
+      "data": {
+        "host": "https://여기에-호스트",
+        "user": "",
+        "password": "",
+        "client": "100",
+        "binding": "zui_exdl_test_o4",
+        "service": "zui_exdl_test",
+        "base": "{{ _.host }}/sap/opu/odata4/sap/{{ _.binding }}/srvd/sap/{{ _.service }}/0001/",
+        "ns": "com.sap.gateway.srvd.{{ _.service }}.v0001",
+        "file_skip": "0"
+      },
+      "dataPropertyOrder": {
+        "&": [
+          "host",
+          "user",
+          "password",
+          "client",
+          "binding",
+          "service",
+          "base",
+          "ns",
+          "file_skip"
+        ]
+      },
+      "color": null,
+      "isPrivate": false,
+      "metaSortKey": 1764806400000,
+      "_type": "environment"
+    },
+    {
+      "_id": "jar_exdl",
+      "parentId": "wrk_exdl",
+      "modified": 1764806400000,
+      "created": 1764806400000,
+      "name": "Default Jar",
+      "cookies": [],
+      "_type": "cookie_jar"
+    },
+    {
+      "_id": "req_exdl_00_csrf",
+      "parentId": "wrk_exdl",
+      "modified": 1764806400000,
+      "created": 1764806400000,
+      "name": "준비 ① CSRF 토큰 (자동)",
+      "description": "[3번](POST)에 필요한 토큰. **직접 보낼 필요 없음** — [3번]을 보내면 5분마다 자동으로 먼저 보내진다.\n\n응답 헤더 `x-csrf-token` 에 토큰, 쿠키는 Insomnia 쿠키 저장소에 자동 저장.",
+      "method": "GET",
+      "url": "{{ _.base }}",
+      "body": {},
+      "parameters": [
+        {
+          "name": "sap-client",
+          "value": "{{ _.client }}",
+          "disabled": true,
+          "description": "클라이언트를 지정해야 하면 켠다"
+        }
+      ],
+      "headers": [
+        {
+          "name": "X-CSRF-Token",
+          "value": "Fetch"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "basic",
+        "useISO88591": false,
+        "disabled": false,
+        "username": "{{ _.user }}",
+        "password": "{{ _.password }}"
+      },
+      "metaSortKey": -600,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_exdl_01_list",
+      "parentId": "wrk_exdl",
+      "modified": 1764806400000,
+      "created": 1764806400000,
+      "name": "준비 ② 파일 목록",
+      "description": "DB 에 있는 파일 전체 (바이너리는 빼고). 크기 작은 순.\n\n여기 순서(0부터)가 환경 변수 `file_skip` 값 — [2번]·[3번]이 받을 파일을 바꾸려면 `file_skip` 을 0·1·2·3 으로.",
+      "method": "GET",
+      "url": "{{ _.base }}ExcelFile?$select=FileUuid,FileName,FileSize&$orderby=FileSize",
+      "body": {},
+      "parameters": [
+        {
+          "name": "sap-client",
+          "value": "{{ _.client }}",
+          "disabled": true,
+          "description": "클라이언트를 지정해야 하면 켠다"
+        }
+      ],
+      "headers": [
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "basic",
+        "useISO88591": false,
+        "disabled": false,
+        "username": "{{ _.user }}",
+        "password": "{{ _.password }}"
+      },
+      "metaSortKey": -500,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_exdl_02_pick",
+      "parentId": "wrk_exdl",
+      "modified": 1764806400000,
+      "created": 1764806400000,
+      "name": "준비 ③ 선택 파일 (자동)",
+      "description": "[2번]·[3번]이 받을 파일 하나. **직접 보낼 필요 없음** — [2번]·[3번]을 보낼 때마다 자동으로 먼저 보내져서 `FileUuid` 를 넘겨준다.\n\n어떤 파일이 골라졌는지 볼 때만 보낸다.",
+      "method": "GET",
+      "url": "{{ _.base }}ExcelFile?$select=FileUuid,FileName,FileSize&$orderby=FileSize&$top=1&$skip={{ _.file_skip }}",
+      "body": {},
+      "parameters": [
+        {
+          "name": "sap-client",
+          "value": "{{ _.client }}",
+          "disabled": true,
+          "description": "클라이언트를 지정해야 하면 켠다"
+        }
+      ],
+      "headers": [
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "basic",
+        "useISO88591": false,
+        "disabled": false,
+        "username": "{{ _.user }}",
+        "password": "{{ _.password }}"
+      },
+      "metaSortKey": -400,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_exdl_03_get",
+      "parentId": "wrk_exdl",
+      "modified": 1764806400000,
+      "created": 1764806400000,
+      "name": "[2번] GET 스트림 (…/Content)",
+      "description": "**2번 방식**: 저장된 엑셀을 바이너리 그대로. CSRF 필요 없음.\n\n확인\n- 응답 상단의 시간·크기 기록\n- Header 탭: `Content-Type` = xlsx MIME, `Content-Disposition` 의 한글 파일명\n- 파일 저장: 응답 Preview ▼ → Export raw response (구버전: Save Raw Response) → `.xlsx` 로 저장해 열어보기\n- Timeline 탭의 실제 URL 을 브라우저 주소창에 넣으면 바로 다운로드되는지 (= 실제 웹 동작)",
+      "method": "GET",
+      "url": "{{ _.base }}ExcelFile(FileUuid={% response 'body', 'req_exdl_02_pick', 'b64::JC52YWx1ZVswXS5GaWxlVXVpZA==::46b', 'always', 60 %})/Content",
+      "body": {},
+      "parameters": [
+        {
+          "name": "sap-client",
+          "value": "{{ _.client }}",
+          "disabled": true,
+          "description": "클라이언트를 지정해야 하면 켠다"
+        }
+      ],
+      "headers": [],
+      "authentication": {
+        "type": "basic",
+        "useISO88591": false,
+        "disabled": false,
+        "username": "{{ _.user }}",
+        "password": "{{ _.password }}"
+      },
+      "metaSortKey": -300,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_exdl_04_post",
+      "parentId": "wrk_exdl",
+      "modified": 1764806400000,
+      "created": 1764806400000,
+      "name": "[3번] POST 액션 (downloadFile)",
+      "description": "**3번 방식**: 응답 JSON 의 `FileContent` 에 바이너리(base64url).\n\n확인\n- 응답 상단의 시간·크기 기록 (2번보다 약 33% 커야 정상)\n- `FileContent` 가 `UEsDB` 로 시작 (xlsx = zip)\n- 파일 확인: 응답 Preview ▼ → Export raw response 로 JSON 저장 → 정리 문서의 PowerShell 한 줄로 xlsx 복원",
+      "method": "POST",
+      "url": "{{ _.base }}ExcelFile(FileUuid={% response 'body', 'req_exdl_02_pick', 'b64::JC52YWx1ZVswXS5GaWxlVXVpZA==::46b', 'always', 60 %})/{{ _.ns }}.downloadFile",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{}"
+      },
+      "parameters": [
+        {
+          "name": "sap-client",
+          "value": "{{ _.client }}",
+          "disabled": true,
+          "description": "클라이언트를 지정해야 하면 켠다"
+        }
+      ],
+      "headers": [
+        {
+          "name": "X-CSRF-Token",
+          "value": "{% response 'header', 'req_exdl_00_csrf', 'b64::eC1jc3JmLXRva2Vu::46b', 'when-expired', 300 %}"
+        },
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "basic",
+        "useISO88591": false,
+        "disabled": false,
+        "username": "{{ _.user }}",
+        "password": "{{ _.password }}"
+      },
+      "metaSortKey": -200,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    }
+  ]
+}

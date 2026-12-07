@@ -13,6 +13,7 @@
 *&  · CDS 기준 : 사용처 — 테이블을 직접 읽는 CDS 를 CDS 사용처 인덱스(DDLS_RIS_INDEX)로 찾고
 *&              CDS 소스(DDDDLSRC)의 요소 목록에서 '[별칭.]필드 [as 이름]' 을 읽어 필드 짝을 만든다
 *&              (뷰 엔티티·DDIC 기반 둘 다. 기본 범위 Z*, Y*. 식(cast·case 등)으로 만든 요소는 빠짐)
+*&              기본은 테이블당 대표 CDS 1개 (테이블 : CDS = 1 : 1, 필드 한 줄). '전부'를 고르면 CDS 수만큼 줄이 나뉨
 *&  · 읽기만 한다. 저장·등록 없음.
 *&---------------------------------------------------------------------*
 REPORT zcm_col_survey LINE-SIZE 255.
@@ -83,7 +84,9 @@ SELECTION-SCREEN END OF BLOCK b1.
 
 SELECTION-SCREEN BEGIN OF BLOCK b2 WITH FRAME TITLE t_b2.
   SELECT-OPTIONS s_cds FOR gv_ddlname NO INTERVALS.
-  PARAMETERS     p_only AS CHECKBOX.
+  PARAMETERS: r_one  RADIOBUTTON GROUP cds DEFAULT 'X',     " 테이블당 대표 CDS 1개
+              r_all  RADIOBUTTON GROUP cds,                 " CDS 전부
+              p_only AS CHECKBOX.
 SELECTION-SCREEN END OF BLOCK b2.
 
 SELECTION-SCREEN BEGIN OF BLOCK b3 WITH FRAME TITLE t_b3.
@@ -121,6 +124,14 @@ CLASS lcl_col_survey DEFINITION FINAL.
         devclass TYPE tadir-devclass,
       END OF ty_tab,
 
+      " 테이블 ↔ CDS 한 쌍 (대표 CDS 고르기용)
+      BEGIN OF ty_tabcds,
+        base_tab TYPE dd02l-tabname,
+        cds_name TYPE c LENGTH 40,
+        is_main  TYPE abap_bool,          " 이 테이블을 'select from' 으로 읽음 (join 으로만 붙인 게 아님)
+        fields   TYPE i,                  " 이 테이블 필드를 쓴 수
+      END OF ty_tabcds,
+
       " 출력 칸 (ALV 제목·엑셀/CSV 헤더 공용)
       BEGIN OF ty_col,
         name TYPE lvc_fname,
@@ -147,12 +158,17 @@ CLASS lcl_col_survey DEFINITION FINAL.
           mt_files    TYPE string_table,
           " CDS 매핑
           mt_map      TYPE tt_map,
-          mv_cds_cnt  TYPE i.
+          mv_cds_cnt  TYPE i,
+          mv_one      TYPE abap_bool,                                      " 테이블당 대표 CDS 1개
+          mt_main     TYPE SORTED TABLE OF ty_tabcds WITH UNIQUE KEY base_tab cds_name,
+          mt_pick     TYPE HASHED TABLE OF ty_tabcds WITH UNIQUE KEY base_tab,
+          mv_tab_cds  TYPE c LENGTH 40.                                    " 지금 테이블의 대표 CDS
 
     METHODS:
       confirm_all
         RETURNING VALUE(rv_ok) TYPE abap_bool,
       build_cds_map,
+      pick_cds,
       parse_cds
         IMPORTING iv_ddlname TYPE ddlname
                   iv_source  TYPE string,
@@ -227,6 +243,7 @@ CLASS lcl_col_survey IMPLEMENTATION.
     ENDIF.
 
     mv_only = xsdbool( p_only = abap_true AND s_cds[] IS NOT INITIAL ).   " CDS 범위를 넣었을 때만 의미 있음
+    mv_one  = xsdbool( r_one  = abap_true AND s_cds[] IS NOT INITIAL ).
 
     " 테이블 조건 없이 전체 → 한 번 확인 (건수만 확인·백그라운드는 묻지 않음)
     IF s_tab[] IS INITIAL AND r_cnt = abap_false AND sy-batch = abap_false.
@@ -257,6 +274,9 @@ CLASS lcl_col_survey IMPLEMENTATION.
 
     " 3) CDS 매핑: 이 테이블들을 직접 읽는 CDS(사용처)를 찾아 소스에서 필드 짝을 읽는다
     build_cds_map( ).
+    IF mv_one = abap_true.
+      pick_cds( ).                                      " 테이블당 대표 CDS 하나만 남김
+    ENDIF.
 
     " 4) 테이블 500개씩 필드 조회 → 파일 한 개 분량마다 저장
     IF process_tables( ) = abap_false.
@@ -279,7 +299,10 @@ CLASS lcl_col_survey IMPLEMENTATION.
       MESSAGE |파일 { mv_part }개, 총 { mv_total NUMBER = USER }건 저장 완료| TYPE 'S'.
       " 만든 파일 목록 (백그라운드면 스풀에 남는다)
       DATA(lv_head) = |파일 { mv_part }개, 총 { mv_total NUMBER = USER }건|.
-      DATA(lv_cds)  = |CDS 매핑: CDS { mv_cds_cnt NUMBER = USER }개, 필드 짝 { lines( mt_map ) NUMBER = USER }건|.
+      DATA(lv_cds)  = COND string(
+        WHEN mv_one = abap_true
+        THEN |CDS 매핑: 테이블 { lines( mt_pick ) NUMBER = USER }개에 대표 CDS 1개씩 (찾은 CDS { mv_cds_cnt NUMBER = USER }개)|
+        ELSE |CDS 매핑: CDS { mv_cds_cnt NUMBER = USER }개, 필드 짝 { lines( mt_map ) NUMBER = USER }건| ).
       WRITE: / lv_head,
              / lv_cds.
       ULINE.
@@ -374,6 +397,54 @@ CLASS lcl_col_survey IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD pick_cds.
+
+    " 테이블당 대표 CDS 하나만 남긴다 (테이블 : CDS = 1 : 1)
+    "   ① 이 테이블을 'select from' 으로 읽는 CDS (join 으로만 붙인 CDS 보다 먼저)
+    "   ② 이 테이블 필드를 많이 쓰는 CDS
+    "   ③ CDS 이름 순
+    DATA lt_cand TYPE SORTED TABLE OF ty_tabcds WITH UNIQUE KEY base_tab cds_name.
+    DATA lt_keep TYPE tt_map.
+
+    " 후보: 테이블 + CDS 별 쓴 필드 수
+    LOOP AT mt_map INTO DATA(ls_map).
+      READ TABLE lt_cand ASSIGNING FIELD-SYMBOL(<ls_cand>)
+           WITH TABLE KEY base_tab = ls_map-base_tab
+                          cds_name = ls_map-cds_name.
+      IF sy-subrc <> 0.
+        INSERT VALUE #( base_tab = ls_map-base_tab
+                        cds_name = ls_map-cds_name
+                        is_main  = xsdbool( line_exists( mt_main[ base_tab = ls_map-base_tab
+                                                                   cds_name = ls_map-cds_name ] ) ) )
+               INTO TABLE lt_cand ASSIGNING <ls_cand>.
+      ENDIF.
+      <ls_cand>-fields = <ls_cand>-fields + 1.
+    ENDLOOP.
+
+    " 테이블마다 제일 나은 것 (이름 순으로 돌고, 더 나을 때만 바꿈 → 같으면 이름이 앞선 것)
+    CLEAR mt_pick.
+    LOOP AT lt_cand INTO DATA(ls_cand).
+      READ TABLE mt_pick INTO DATA(ls_best) WITH TABLE KEY base_tab = ls_cand-base_tab.
+      IF sy-subrc <> 0.
+        INSERT ls_cand INTO TABLE mt_pick.
+      ELSEIF ( ls_cand-is_main = abap_true AND ls_best-is_main = abap_false )
+          OR ( ls_cand-is_main = ls_best-is_main AND ls_cand-fields > ls_best-fields ).
+        MODIFY TABLE mt_pick FROM ls_cand.
+      ENDIF.
+    ENDLOOP.
+
+    " 대표 CDS 의 짝만 남김. 한 필드가 그 CDS 요소 여러 개에 쓰였으면 첫 번째 하나만 (필드 한 줄)
+    LOOP AT mt_map INTO ls_map.
+      IF line_exists( mt_pick[ base_tab = ls_map-base_tab cds_name = ls_map-cds_name ] )
+         AND NOT line_exists( lt_keep[ base_tab = ls_map-base_tab base_field = ls_map-base_field ] ).
+        INSERT ls_map INTO TABLE lt_keep.
+      ENDIF.
+    ENDLOOP.
+    mt_map = lt_keep.
+
+  ENDMETHOD.
+
+
   METHOD parse_cds.
 
     " 주석 (// …, /* … */) — 지우고 읽는다 (주석 처리한 옛 코드를 잡지 않게)
@@ -420,6 +491,9 @@ CLASS lcl_col_survey IMPLEMENTATION.
     " 별칭 → 데이터 소스 (별칭 없이 소스 이름으로 쓰는 경우도 넣어 둔다)
     lv_main = to_upper( lv_main ).
     INSERT VALUE #( alias = lv_main source = lv_main ) INTO TABLE lt_alias.
+    IF strlen( lv_main ) <= 30 AND line_exists( mt_tabinfo[ tabname = lv_main ] ).
+      INSERT VALUE #( base_tab = lv_main cds_name = lv_entity ) INTO TABLE mt_main.   " 대표 CDS 고를 때 먼저
+    ENDIF.
     IF lv_mainas IS NOT INITIAL.
       INSERT VALUE #( alias = to_upper( lv_mainas ) source = lv_main ) INTO TABLE lt_alias.
     ENDIF.
@@ -792,6 +866,7 @@ CLASS lcl_col_survey IMPLEMENTATION.
         mv_prev_tab = ls_raw-tabname.
         CLEAR ms_tab.
         READ TABLE mt_tabinfo INTO ms_tab WITH TABLE KEY tabname = ls_raw-tabname.
+        mv_tab_cds = VALUE #( mt_pick[ base_tab = ls_raw-tabname ]-cds_name OPTIONAL ).
       ENDIF.
 
       DATA(ls_out) = VALUE ty_out( devclass   = ms_tab-devclass
@@ -806,7 +881,21 @@ CLASS lcl_col_survey IMPLEMENTATION.
                                    checktable = ls_raw-checktable
                                    fieldtext  = ls_raw-fieldtext ).
 
-      " CDS 매핑이 있으면 매핑 수만큼 줄을 나눠서
+      " 대표 CDS 1개: 필드 한 줄. CDS 이름은 그 테이블의 모든 줄에, CDS 필드는 그 CDS 에 쓰인 필드만
+      IF mv_one = abap_true.
+        ls_out-cds_name = mv_tab_cds.
+        READ TABLE mt_map INTO DATA(ls_one) WITH KEY base_tab   = ls_raw-tabname
+                                                     base_field = ls_raw-fieldname.
+        IF sy-subrc = 0.
+          ls_out-cds_field = ls_one-cds_field.
+        ENDIF.
+        IF ls_out-cds_field IS NOT INITIAL OR mv_only = abap_false.
+          APPEND ls_out TO mt_buf.
+        ENDIF.
+        CONTINUE.
+      ENDIF.
+
+      " CDS 전부: 매핑 수만큼 줄을 나눠서
       DATA(lv_found) = abap_false.
       LOOP AT mt_map INTO DATA(ls_map) WHERE base_tab   = ls_raw-tabname
                                          AND base_field = ls_raw-fieldname.
@@ -1013,6 +1102,8 @@ INITIALIZATION.
   %_s_tcls_%_app_%-text  = '테이블 유형'.
   %_p_langu_%_app_%-text = '설명 언어'.
   %_s_cds_%_app_%-text   = 'CDS 이름 범위'.
+  %_r_one_%_app_%-text   = '테이블당 대표 CDS 1개'.
+  %_r_all_%_app_%-text   = 'CDS 전부 (CDS 수만큼 줄 나눔)'.
   %_p_only_%_app_%-text  = 'CDS 에 매핑된 필드만'.
   %_r_pc_%_app_%-text    = 'PC 파일로 저장'.
   %_r_srv_%_app_%-text   = '서버 파일로 저장 (AL11)'.

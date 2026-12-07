@@ -10,8 +10,9 @@
 *&
 *&  · SAP 기준 : DD03L(필드) + DD02T(테이블 설명) + DD04T/DD03T(필드 설명)
 *&  · 패키지   : TADIR. $ 패키지(로컬 오브젝트) 테이블은 뺀다
-*&  · CDS 기준 : (선택) CDS 이름을 넣었을 때만. DDIC 기반 CDS 의 SQL 뷰를 DD27S 로
-*&              원천 테이블 필드까지 따라간다 (최대 10단계). 뷰 엔티티는 추적 못 함 → 팝업
+*&  · CDS 기준 : 사용처 — 테이블을 직접 읽는 CDS 를 CDS 사용처 인덱스(DDLS_RIS_INDEX)로 찾고
+*&              CDS 소스(DDDDLSRC)의 요소 목록에서 '[별칭.]필드 [as 이름]' 을 읽어 필드 짝을 만든다
+*&              (뷰 엔티티·DDIC 기반 둘 다. 기본 범위 Z*, Y*. 식(cast·case 등)으로 만든 요소는 빠짐)
 *&  · 읽기만 한다. 저장·등록 없음.
 *&---------------------------------------------------------------------*
 REPORT zcm_col_survey LINE-SIZE 255.
@@ -32,8 +33,8 @@ TYPES:
     decimals   TYPE i,                      " 소수점
     checktable TYPE dd03l-checktable,       " 체크 테이블
     fieldtext  TYPE dd04t-ddtext,           " 필드 설명
-    cds_name   TYPE ddldependency-ddlname,  " CDS 이름 (DDL 소스)
-    cds_field  TYPE dd27s-viewfield,        " CDS 필드 (SQL 뷰 필드명, 대문자)
+    cds_name   TYPE c LENGTH 40,            " CDS 이름 (소스에 쓴 그대로)
+    cds_field  TYPE c LENGTH 30,            " CDS 필드 (소스에 쓴 그대로)
   END OF ty_out,
   tt_out TYPE STANDARD TABLE OF ty_out WITH EMPTY KEY,
 
@@ -52,28 +53,19 @@ TYPES:
   END OF ty_raw,
   tt_raw TYPE STANDARD TABLE OF ty_raw WITH EMPTY KEY,
 
-  " 원천 테이블 필드 → CDS 필드 (같은 원천 필드가 CDS 여러 개·필드 여러 개에 걸릴 수 있음)
+  " 테이블 필드 → CDS 필드 (같은 테이블 필드가 CDS 여러 개·필드 여러 개에 걸릴 수 있음)
   BEGIN OF ty_map,
-    base_tab   TYPE dd27s-tabname,
-    base_field TYPE dd27s-fieldname,
-    cds_name   TYPE ddldependency-ddlname,
-    cds_field  TYPE dd27s-viewfield,
+    base_tab   TYPE dd02l-tabname,
+    base_field TYPE dd03l-fieldname,
+    cds_name   TYPE c LENGTH 40,
+    cds_field  TYPE c LENGTH 30,
   END OF ty_map,
-  tt_map TYPE SORTED TABLE OF ty_map WITH UNIQUE KEY base_tab base_field cds_name cds_field,
-
-  " DDIC 뷰 필드 → 원천 테이블 필드 (뷰 하나 단위로 캐시)
-  BEGIN OF ty_vfield,
-    viewname   TYPE dd02l-tabname,
-    viewfield  TYPE dd27s-viewfield,
-    base_tab   TYPE dd27s-tabname,
-    base_field TYPE dd27s-fieldname,
-  END OF ty_vfield,
-  tt_vfield TYPE STANDARD TABLE OF ty_vfield WITH EMPTY KEY.
+  tt_map TYPE SORTED TABLE OF ty_map WITH UNIQUE KEY base_tab base_field cds_name cds_field.
 
 " 선택화면용
 DATA: gv_tabname  TYPE dd02l-tabname,
       gv_tabclass TYPE dd02l-tabclass,
-      gv_ddlname  TYPE ddldependency-ddlname.
+      gv_ddlname  TYPE ddlname.
 
 " 파일 저장 대화상자용
 DATA: gv_f4_name TYPE string,
@@ -115,19 +107,12 @@ CLASS lcl_col_survey DEFINITION FINAL.
              run.
 
   PRIVATE SECTION.
-    CONSTANTS: c_max_depth TYPE i VALUE 10,        " CDS → CDS → … 최대 단계
-               c_batch     TYPE i VALUE 500,       " 필드 조회 한 번에 넣는 테이블 수
+    CONSTANTS: c_batch     TYPE i VALUE 500,       " 필드 조회 한 번에 넣는 테이블 수
+               c_cds_batch TYPE i VALUE 200,       " CDS 소스 한 번에 읽는 수
                c_alv_max   TYPE i VALUE 300000.    " 화면(ALV)에 띄울 최대 건수
 
     TYPES:
       tr_tab   TYPE RANGE OF dd02l-tabname,
-
-      " DD27S 에 나온 이름이 무엇인지: T = 원천 테이블, V = DDIC 뷰(CDS SQL 뷰 포함), X = 못 따라감
-      BEGIN OF ty_kind,
-        name    TYPE dd27s-tabname,
-        kind    TYPE c LENGTH 1,
-        sqlview TYPE dd02l-tabname,
-      END OF ty_kind,
 
       " 테이블 한 개 정보 (테이블 목록)
       BEGIN OF ty_tab,
@@ -162,22 +147,25 @@ CLASS lcl_col_survey DEFINITION FINAL.
           mt_files    TYPE string_table,
           " CDS 매핑
           mt_map      TYPE tt_map,
-          mt_vcache   TYPE SORTED TABLE OF ty_vfield WITH NON-UNIQUE KEY viewname viewfield,
-          mt_vdone    TYPE SORTED TABLE OF dd02l-tabname WITH UNIQUE KEY table_line,
-          mt_kind     TYPE HASHED TABLE OF ty_kind WITH UNIQUE KEY name,
-          mt_skip_cds TYPE string_table.
+          mv_cds_cnt  TYPE i.
 
     METHODS:
       confirm_all
         RETURNING VALUE(rv_ok) TYPE abap_bool,
       build_cds_map,
-      resolve_view
-        IMPORTING iv_view         TYPE dd02l-tabname
-                  iv_depth        TYPE i
-        RETURNING VALUE(rt_field) TYPE tt_vfield,
-      get_kind
-        IMPORTING iv_name        TYPE dd27s-tabname
-        RETURNING VALUE(rs_kind) TYPE ty_kind,
+      parse_cds
+        IMPORTING iv_ddlname TYPE ddlname
+                  iv_source  TYPE string,
+      split_elements
+        IMPORTING iv_text        TYPE string
+                  iv_start       TYPE i
+        RETURNING VALUE(rt_elem) TYPE string_table,
+      strip_annotations
+        IMPORTING iv_text        TYPE string
+        RETURNING VALUE(rv_text) TYPE string,
+      balanced_end
+        IMPORTING iv_text       TYPE string
+        RETURNING VALUE(rv_pos) TYPE i,
       build_ranges,
       count_only,
       set_file_base,
@@ -238,29 +226,19 @@ CLASS lcl_col_survey IMPLEMENTATION.
       RETURN.
     ENDIF.
 
-    mv_only = xsdbool( p_only = abap_true AND s_cds[] IS NOT INITIAL ).   " CDS 를 넣었을 때만 의미 있음
+    mv_only = xsdbool( p_only = abap_true AND s_cds[] IS NOT INITIAL ).   " CDS 범위를 넣었을 때만 의미 있음
 
-    " 조건 없이 전체 → 한 번 확인 (건수만 확인·백그라운드는 묻지 않음)
-    IF s_tab[] IS INITIAL AND s_cds[] IS INITIAL
-       AND r_cnt = abap_false AND sy-batch = abap_false.
+    " 테이블 조건 없이 전체 → 한 번 확인 (건수만 확인·백그라운드는 묻지 않음)
+    IF s_tab[] IS INITIAL AND r_cnt = abap_false AND sy-batch = abap_false.
       IF confirm_all( ) = abap_false.
         MESSAGE '취소했습니다.' TYPE 'S'.
         RETURN.
       ENDIF.
     ENDIF.
 
-    " 1) CDS 를 넣었으면 원천 필드 ↔ CDS 필드 매핑부터
-    build_cds_map( ).
-    IF s_tab[] IS INITIAL AND s_cds[] IS NOT INITIAL AND mt_map IS INITIAL.
-      " CDS 만 넣었는데 하나도 못 따라감 → 의도치 않게 전체 조회가 되지 않게 여기서 끝
-      MESSAGE |CDS 에서 원천 테이블을 찾지 못했습니다 (뷰 엔티티는 추적 불가): {
-               concat_lines_of( table = mt_skip_cds sep = `, ` ) }| TYPE 'S' DISPLAY LIKE 'E'.
-      RETURN.
-    ENDIF.
-
     build_ranges( ).
 
-    " 2) 건수만 확인
+    " 1) 건수만 확인
     IF r_cnt = abap_true.
       count_only( ).
       RETURN.
@@ -270,23 +248,22 @@ CLASS lcl_col_survey IMPLEMENTATION.
       set_file_base( ).
     ENDIF.
 
-    " 3) 테이블 목록 → 500개씩 필드 조회 → 파일 한 개 분량마다 저장
+    " 2) 테이블 목록
     select_tables( ).
     IF mt_tab IS INITIAL.
       MESSAGE '조회된 테이블이 없습니다.' TYPE 'S' DISPLAY LIKE 'E'.
       RETURN.
     ENDIF.
 
+    " 3) CDS 매핑: 이 테이블들을 직접 읽는 CDS(사용처)를 찾아 소스에서 필드 짝을 읽는다
+    build_cds_map( ).
+
+    " 4) 테이블 500개씩 필드 조회 → 파일 한 개 분량마다 저장
     IF process_tables( ) = abap_false.
       RETURN.
     ENDIF.
 
-    IF mt_skip_cds IS NOT INITIAL.
-      MESSAGE |SQL 뷰가 없어 매핑하지 못한 CDS { lines( mt_skip_cds ) }개 (뷰 엔티티 등): {
-               concat_lines_of( table = mt_skip_cds sep = `, ` ) }| TYPE 'I'.
-    ENDIF.
-
-    " 4) 출력
+    " 5) 출력
     IF r_alv = abap_true.
       IF mt_buf IS INITIAL.
         MESSAGE '조회된 데이터가 없습니다.' TYPE 'S' DISPLAY LIKE 'E'.
@@ -302,7 +279,9 @@ CLASS lcl_col_survey IMPLEMENTATION.
       MESSAGE |파일 { mv_part }개, 총 { mv_total NUMBER = USER }건 저장 완료| TYPE 'S'.
       " 만든 파일 목록 (백그라운드면 스풀에 남는다)
       DATA(lv_head) = |파일 { mv_part }개, 총 { mv_total NUMBER = USER }건|.
-      WRITE: / lv_head.
+      DATA(lv_cds)  = |CDS 매핑: CDS { mv_cds_cnt NUMBER = USER }개, 필드 짝 { lines( mt_map ) NUMBER = USER }건|.
+      WRITE: / lv_head,
+             / lv_cds.
       ULINE.
       LOOP AT mt_files INTO DATA(lv_file).
         WRITE: / lv_file.
@@ -335,142 +314,302 @@ CLASS lcl_col_survey IMPLEMENTATION.
 
   METHOD build_cds_map.
 
-    DATA lr_cds TYPE RANGE OF ddldependency-ddlname.
+    DATA lr_cds   TYPE RANGE OF ddlname.
+    DATA lr_batch TYPE RANGE OF ddlname.
+    DATA lt_ddl   TYPE SORTED TABLE OF ddlname WITH UNIQUE KEY table_line.
 
     CHECK s_cds[] IS NOT INITIAL.
     lr_cds = s_cds[].
 
-    progress( 'CDS 매핑 조회 중…' ).
+    progress( 'CDS 사용처 조회 중…' ).
 
-    " DDIC 기반 CDS → SQL 뷰 이름 (뷰 엔티티는 OBJECTTYPE 'VIEW' 줄이 없다)
-    SELECT ddlname, objectname
-      FROM ddldependency
-      WHERE ddlname    IN @lr_cds
-        AND objecttype = 'VIEW'
-        AND state      = 'A'
-      ORDER BY ddlname
-      INTO TABLE @DATA(lt_dep).
+    " 1) CDS 사용처 인덱스 (ADT·SE11 사용처 목록이 읽는 표준 테이블): CDS → 그 CDS 가 쓰는 오브젝트 '\TY:이름'
+    "    CDS 를 활성화할 때 SAP 가 채운다. $ 패키지(로컬) CDS 는 뺀다
+    SELECT i~ddlsrc_name, i~used_artifact_fullname
+      FROM ddls_ris_index AS i
+        LEFT OUTER JOIN tadir AS o
+          ON  o~pgmid    = 'R3TR'
+          AND o~object   = 'DDLS'
+          AND o~obj_name = i~ddlsrc_name
+      WHERE i~ddlsrc_name            IN @lr_cds
+        AND i~used_artifact_fullname LIKE '\TY:%'
+        AND ( o~devclass NOT LIKE '$%' OR o~devclass IS NULL )
+      INTO TABLE @DATA(lt_use).
 
-    " 활성 CDS 중 SQL 뷰가 없는 것 → 매핑 못 함, 실행 후 알려 준다
-    SELECT ddlname, as4local
-      FROM ddddlsrc
-      WHERE ddlname  IN @lr_cds
-        AND as4local = 'A'
-      ORDER BY ddlname
-      INTO TABLE @DATA(lt_src).
-    LOOP AT lt_src INTO DATA(ls_src).
-      IF NOT line_exists( lt_dep[ ddlname = ls_src-ddlname ] ).
-        APPEND CONV string( ls_src-ddlname ) TO mt_skip_cds.
+    " 2) 이번에 내려받는 테이블을 쓰는 CDS 만 남긴다
+    LOOP AT lt_use INTO DATA(ls_use).
+      DATA(lv_used) = substring_after( val = ls_use-used_artifact_fullname sub = `\TY:` ).
+      IF lv_used IS INITIAL OR lv_used CA `\` OR strlen( lv_used ) > 30.
+        CONTINUE.                                          " 하위 요소 등
+      ENDIF.
+      IF line_exists( mt_tabinfo[ tabname = lv_used ] ).
+        INSERT ls_use-ddlsrc_name INTO TABLE lt_ddl.       " 같은 CDS 는 한 번만
+      ENDIF.
+    ENDLOOP.
+    mv_cds_cnt = lines( lt_ddl ).
+
+    " 3) CDS 소스를 200개씩 읽어서 필드 짝 (테이블 필드 → CDS 요소)
+    LOOP AT lt_ddl INTO DATA(lv_ddl).
+      DATA(lv_idx) = sy-tabix.
+      APPEND VALUE #( sign = 'I' option = 'EQ' low = lv_ddl ) TO lr_batch.
+      IF lines( lr_batch ) < c_cds_batch AND lv_idx < mv_cds_cnt.
+        CONTINUE.
+      ENDIF.
+
+      DATA(lv_text) = |CDS 소스 분석 중… { lv_idx NUMBER = USER } / { mv_cds_cnt NUMBER = USER }|.
+      progress( lv_text ).
+
+      SELECT ddlname, source
+        FROM ddddlsrc
+        WHERE ddlname  IN @lr_batch
+          AND as4local = 'A'
+        INTO TABLE @DATA(lt_src).
+      LOOP AT lt_src INTO DATA(ls_src).
+        parse_cds( iv_ddlname = ls_src-ddlname
+                   iv_source  = ls_src-source ).
+      ENDLOOP.
+      CLEAR lr_batch.
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD parse_cds.
+
+    " 주석 (// …, /* … */) — 지우고 읽는다 (주석 처리한 옛 코드를 잡지 않게)
+    CONSTANTS lc_comment TYPE string VALUE `//[^\n]*|/\*[\s\S]*?\*/`.
+    " CDS 이름 (소스에 쓴 대소문자 그대로)
+    CONSTANTS lc_entity  TYPE string VALUE `\bdefine\s+(?:root\s+)?view\s+(?:entity\s+)?([\w/]+)`.
+    " 메인 데이터 소스 'as select [distinct] from X [as A]' (union 이면 첫 번째 select 만)
+    CONSTANTS lc_main    TYPE string VALUE `\bas\s+select\s+(?:distinct\s+)?from\s+([\w/]+)(?:\s+as\s+([\w/]+))?`.
+    " join 대상 'join X [as A]'
+    CONSTANTS lc_join    TYPE string VALUE `\bjoin\s+([\w/]+)(?:\s+as\s+([\w/]+))?`.
+    " 요소 '[별칭.]필드 [as 이름]' — 이 모양이 아니면 식(cast·case·함수·연산)이라 건너뜀
+    CONSTANTS lc_elem    TYPE string VALUE `^(?:([\w/]+)\.)?([\w/]+)(?:\s+as\s+([\w/]+))?$`.
+
+    TYPES: BEGIN OF ty_alias,
+             alias  TYPE string,
+             source TYPE string,
+           END OF ty_alias.
+    DATA lt_alias TYPE HASHED TABLE OF ty_alias WITH UNIQUE KEY alias.
+    DATA: lv_entity TYPE string,
+          lv_main   TYPE string,
+          lv_mainas TYPE string,
+          lv_off    TYPE i,
+          lv_len    TYPE i,
+          lv_qual   TYPE string,
+          lv_field  TYPE string,
+          lv_as     TYPE string,
+          lv_source TYPE string.
+
+    DATA(lv_text) = iv_source.
+    REPLACE ALL OCCURRENCES OF PCRE lc_comment IN lv_text WITH ``.
+
+    FIND FIRST OCCURRENCE OF PCRE lc_entity IN lv_text IGNORING CASE SUBMATCHES lv_entity.
+    IF sy-subrc <> 0.
+      lv_entity = iv_ddlname.
+    ENDIF.
+
+    FIND FIRST OCCURRENCE OF PCRE lc_main IN lv_text IGNORING CASE
+         MATCH OFFSET lv_off MATCH LENGTH lv_len
+         SUBMATCHES lv_main lv_mainas.
+    IF sy-subrc <> 0.
+      RETURN.                    " projection·table function·custom entity·extend 등 → 테이블을 직접 select 하지 않음
+    ENDIF.
+
+    " 별칭 → 데이터 소스 (별칭 없이 소스 이름으로 쓰는 경우도 넣어 둔다)
+    lv_main = to_upper( lv_main ).
+    INSERT VALUE #( alias = lv_main source = lv_main ) INTO TABLE lt_alias.
+    IF lv_mainas IS NOT INITIAL.
+      INSERT VALUE #( alias = to_upper( lv_mainas ) source = lv_main ) INTO TABLE lt_alias.
+    ENDIF.
+
+    FIND ALL OCCURRENCES OF PCRE lc_join IN lv_text IGNORING CASE RESULTS DATA(lt_join).
+    LOOP AT lt_join INTO DATA(ls_join).
+      READ TABLE ls_join-submatches INTO DATA(ls_sub) INDEX 1.
+      IF sy-subrc <> 0 OR ls_sub-offset < 0.
+        CONTINUE.
+      ENDIF.
+      DATA(lv_jsrc) = to_upper( substring( val = lv_text off = ls_sub-offset len = ls_sub-length ) ).
+      INSERT VALUE #( alias = lv_jsrc source = lv_jsrc ) INTO TABLE lt_alias.
+      READ TABLE ls_join-submatches INTO ls_sub INDEX 2.
+      IF sy-subrc = 0 AND ls_sub-offset >= 0 AND ls_sub-length > 0.
+        INSERT VALUE #( alias  = to_upper( substring( val = lv_text off = ls_sub-offset len = ls_sub-length ) )
+                        source = lv_jsrc ) INTO TABLE lt_alias.
       ENDIF.
     ENDLOOP.
 
-    LOOP AT lt_dep INTO DATA(ls_dep).
-      progress( |CDS 매핑: { ls_dep-ddlname }| ).
-      DATA(lt_field) = resolve_view( iv_view  = CONV #( ls_dep-objectname )
-                                     iv_depth = 1 ).
-      LOOP AT lt_field INTO DATA(ls_field).
-        INSERT VALUE #( base_tab   = ls_field-base_tab
-                        base_field = ls_field-base_field
-                        cds_name   = ls_dep-ddlname
-                        cds_field  = ls_field-viewfield ) INTO TABLE mt_map.   " 같은 줄은 무시됨
-      ENDLOOP.
-    ENDLOOP.
-
-  ENDMETHOD.
-
-
-  METHOD resolve_view.
-
-    " 한 번 푼 뷰는 캐시에서 (CDS 여러 개가 같은 하위 뷰를 쓰는 경우)
-    IF NOT line_exists( mt_vdone[ table_line = iv_view ] ).
-      INSERT iv_view INTO TABLE mt_vdone.
-
-      " 뷰 필드 → (테이블, 필드). 계산 필드(case, cast 등)는 테이블/필드가 비어 있어 건너뛴다
-      SELECT viewfield, tabname, fieldname
-        FROM dd27s
-        WHERE viewname = @iv_view
-          AND as4local = 'A'
-          AND as4vers  = '0000'
-        ORDER BY objpos
-        INTO TABLE @DATA(lt_dd27s).
-
-      LOOP AT lt_dd27s INTO DATA(ls_dd27s)
-           WHERE tabname IS NOT INITIAL
-             AND fieldname IS NOT INITIAL.
-
-        DATA(ls_kind) = get_kind( ls_dd27s-tabname ).
-        CASE ls_kind-kind.
-
-          WHEN 'T'.          " 원천 테이블 → 그대로
-            INSERT VALUE #( viewname   = iv_view
-                            viewfield  = ls_dd27s-viewfield
-                            base_tab   = ls_dd27s-tabname
-                            base_field = ls_dd27s-fieldname ) INTO TABLE mt_vcache.
-
-          WHEN 'V'.          " 또 뷰(하위 CDS) → 한 단계 더 내려가서 그 필드의 원천으로
-            IF iv_depth < c_max_depth.
-              DATA(lt_inner) = resolve_view( iv_view  = ls_kind-sqlview
-                                             iv_depth = iv_depth + 1 ).
-              LOOP AT lt_inner INTO DATA(ls_inner) WHERE viewfield = ls_dd27s-fieldname.
-                INSERT VALUE #( viewname   = iv_view
-                                viewfield  = ls_dd27s-viewfield
-                                base_tab   = ls_inner-base_tab
-                                base_field = ls_inner-base_field ) INTO TABLE mt_vcache.
-              ENDLOOP.
-            ENDIF.
-
-          WHEN OTHERS.       " 뷰 엔티티 등 못 따라감 → 뺀다
-        ENDCASE.
-
-      ENDLOOP.
-    ENDIF.
-
-    LOOP AT mt_vcache INTO DATA(ls_cache) WHERE viewname = iv_view.
-      APPEND ls_cache TO rt_field.
-    ENDLOOP.
-
-  ENDMETHOD.
-
-
-  METHOD get_kind.
-
-    READ TABLE mt_kind INTO rs_kind WITH TABLE KEY name = iv_name.
-    IF sy-subrc = 0.
+    " 요소 목록 { … } — 메인 소스 다음 첫 '{' 부터
+    DATA(lv_start) = find( val = lv_text sub = `{` off = lv_off + lv_len ).
+    IF lv_start < 0.
       RETURN.
     ENDIF.
+    DATA(lt_elem) = split_elements( iv_text  = lv_text
+                                    iv_start = lv_start ).
 
-    rs_kind-name = iv_name.
+    LOOP AT lt_elem INTO DATA(lv_elem).
 
-    SELECT SINGLE tabclass
-      FROM dd02l
-      WHERE tabname  = @iv_name
-        AND as4local = 'A'
-        AND as4vers  = '0000'
-      INTO @DATA(lv_tabclass).
-    IF sy-subrc = 0.
-      IF lv_tabclass = 'VIEW'.
-        rs_kind-kind    = 'V'.
-        rs_kind-sqlview = iv_name.
-      ELSE.
-        rs_kind-kind = 'T'.
+      " 공백 정리 → 앞의 @어노테이션 떼기 → key / virtual 떼기
+      REPLACE ALL OCCURRENCES OF PCRE `\s+` IN lv_elem WITH ` `.
+      lv_elem = strip_annotations( lv_elem ).
+      REPLACE FIRST OCCURRENCE OF PCRE `^(?:key|virtual)\s+` IN lv_elem WITH `` IGNORING CASE.
+
+      CLEAR: lv_qual, lv_field, lv_as.
+      FIND FIRST OCCURRENCE OF PCRE lc_elem IN lv_elem IGNORING CASE SUBMATCHES lv_qual lv_field lv_as.
+      IF sy-subrc <> 0.
+        CONTINUE.                " 식(cast·case·함수·연산) → 원천 필드 하나로 안 정해짐
       ENDIF.
-    ELSE.
-      " DD02L 에 없으면 CDS 이름일 수 있다 → 그 CDS 의 SQL 뷰로
-      SELECT SINGLE objectname
-        FROM ddldependency
-        WHERE ddlname    = @iv_name
-          AND objecttype = 'VIEW'
-          AND state      = 'A'
-        INTO @DATA(lv_sqlview).
-      IF sy-subrc = 0.
-        rs_kind-kind    = 'V'.
-        rs_kind-sqlview = lv_sqlview.
-      ELSE.
-        rs_kind-kind = 'X'.
-      ENDIF.
-    ENDIF.
 
-    INSERT rs_kind INTO TABLE mt_kind.
+      " 원천: 별칭으로 정한다 (별칭이 없으면 메인 소스). 연관 노출(_Text)·연관 경로(_Text.Name)는 건너뜀
+      CLEAR lv_source.
+      IF lv_qual IS INITIAL.
+        IF lv_field CP '_*'.
+          CONTINUE.
+        ENDIF.
+        lv_source = lv_main.
+      ELSE.
+        lv_qual = to_upper( lv_qual ).
+        READ TABLE lt_alias INTO DATA(ls_alias) WITH TABLE KEY alias = lv_qual.
+        IF sy-subrc <> 0.
+          CONTINUE.
+        ENDIF.
+        lv_source = ls_alias-source.
+      ENDIF.
+
+      " 이번에 내려받는 테이블이어야 함 (다른 CDS·뷰를 읽는 요소는 건너뜀)
+      IF strlen( lv_source ) > 30 OR NOT line_exists( mt_tabinfo[ tabname = lv_source ] ).
+        CONTINUE.
+      ENDIF.
+
+      INSERT VALUE #( base_tab   = lv_source
+                      base_field = to_upper( lv_field )
+                      cds_name   = lv_entity
+                      cds_field  = COND #( WHEN lv_as IS NOT INITIAL THEN lv_as ELSE lv_field ) )
+             INTO TABLE mt_map.                             " 같은 줄은 무시됨
+
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD split_elements.
+
+    " iv_start = 요소 목록을 여는 '{' 위치. 깊이 0 의 ',' 로 나누고 짝이 맞는 '}' 에서 끝
+    " 괄호 ( [ { 안과 '문자열' 안의 쉼표는 요소 구분이 아님 (어노테이션 값, cast(…), case … 등)
+    DATA: lv_depth TYPE i,
+          lv_hit   TYPE i.
+
+    DATA(lv_from) = iv_start + 1.
+    DATA(lv_pos)  = iv_start + 1.
+    DATA(lv_len)  = strlen( iv_text ).
+
+    WHILE lv_pos < lv_len.
+      FIND PCRE `[(){}\[\],']` IN SECTION OFFSET lv_pos OF iv_text MATCH OFFSET lv_hit.
+      IF sy-subrc <> 0.
+        RETURN.
+      ENDIF.
+      DATA(lv_c) = substring( val = iv_text off = lv_hit len = 1 ).
+      CASE lv_c.
+        WHEN `'`.
+          lv_hit = find( val = iv_text sub = `'` off = lv_hit + 1 ).   " 닫는 따옴표로
+          IF lv_hit < 0.
+            RETURN.
+          ENDIF.
+        WHEN `(` OR `[` OR `{`.
+          lv_depth = lv_depth + 1.
+        WHEN `)` OR `]`.
+          lv_depth = lv_depth - 1.
+        WHEN `}`.
+          IF lv_depth = 0.
+            APPEND substring( val = iv_text off = lv_from len = lv_hit - lv_from ) TO rt_elem.
+            RETURN.
+          ENDIF.
+          lv_depth = lv_depth - 1.
+        WHEN `,`.
+          IF lv_depth = 0.
+            APPEND substring( val = iv_text off = lv_from len = lv_hit - lv_from ) TO rt_elem.
+            lv_from = lv_hit + 1.
+          ENDIF.
+      ENDCASE.
+      lv_pos = lv_hit + 1.
+    ENDWHILE.
+
+  ENDMETHOD.
+
+
+  METHOD strip_annotations.
+
+    " 요소 앞의 @어노테이션을 뗀다. 값: [..] / {..} / '..' / 단어(#ENUM, true, 숫자) / 없음
+    DATA lv_len TYPE i.
+
+    rv_text = condense( iv_text ).
+    WHILE strlen( rv_text ) > 0 AND rv_text(1) = '@'.
+
+      FIND FIRST OCCURRENCE OF PCRE `^@<?[\w.]+\s*` IN rv_text MATCH LENGTH lv_len.
+      IF sy-subrc <> 0.
+        RETURN.
+      ENDIF.
+      rv_text = substring( val = rv_text off = lv_len ).
+      IF strlen( rv_text ) = 0 OR rv_text(1) <> ':'.
+        CONTINUE.                                          " 값 없는 어노테이션
+      ENDIF.
+
+      rv_text = condense( substring( val = rv_text off = 1 ) ).
+      IF strlen( rv_text ) = 0.
+        RETURN.
+      ENDIF.
+      CASE rv_text(1).
+        WHEN '[' OR '{'.
+          lv_len = balanced_end( rv_text ).
+        WHEN ''''.
+          lv_len = find( val = rv_text sub = `'` off = 1 ) + 1.
+        WHEN OTHERS.
+          lv_len = find( val = rv_text sub = ` ` ).
+      ENDCASE.
+      IF lv_len <= 0.
+        CLEAR rv_text.
+        RETURN.
+      ENDIF.
+      rv_text = condense( substring( val = rv_text off = lv_len ) ).
+
+    ENDWHILE.
+
+  ENDMETHOD.
+
+
+  METHOD balanced_end.
+
+    " iv_text 가 [ 또는 { 로 시작할 때 짝이 맞는 닫는 괄호 다음 위치 (못 찾으면 -1)
+    DATA: lv_depth TYPE i,
+          lv_pos   TYPE i,
+          lv_hit   TYPE i.
+
+    rv_pos = -1.
+    DATA(lv_len) = strlen( iv_text ).
+
+    WHILE lv_pos < lv_len.
+      FIND PCRE `[(){}\[\]']` IN SECTION OFFSET lv_pos OF iv_text MATCH OFFSET lv_hit.
+      IF sy-subrc <> 0.
+        RETURN.
+      ENDIF.
+      DATA(lv_c) = substring( val = iv_text off = lv_hit len = 1 ).
+      CASE lv_c.
+        WHEN `'`.
+          lv_hit = find( val = iv_text sub = `'` off = lv_hit + 1 ).
+          IF lv_hit < 0.
+            RETURN.
+          ENDIF.
+        WHEN `(` OR `[` OR `{`.
+          lv_depth = lv_depth + 1.
+        WHEN OTHERS.
+          lv_depth = lv_depth - 1.
+          IF lv_depth = 0.
+            rv_pos = lv_hit + 1.
+            RETURN.
+          ENDIF.
+      ENDCASE.
+      lv_pos = lv_hit + 1.
+    ENDWHILE.
 
   ENDMETHOD.
 
@@ -479,16 +618,8 @@ CLASS lcl_col_survey IMPLEMENTATION.
 
     mr_tcls = s_tcls[].
 
-    " 테이블: 입력한 테이블. 테이블 없이 CDS 만 넣었으면 CDS 가 읽는 원천 테이블만
-    "         아무것도 안 넣었으면 빈 조건 = 전체
+    " 테이블: 입력한 테이블. 비우면 전체
     mr_tab = s_tab[].
-    IF mr_tab IS INITIAL.
-      LOOP AT mt_map INTO DATA(ls_m).
-        IF NOT line_exists( mr_tab[ low = ls_m-base_tab ] ).
-          APPEND VALUE #( sign = 'I' option = 'EQ' low = ls_m-base_tab ) TO mr_tab.
-        ENDIF.
-      ENDLOOP.
-    ENDIF.
 
   ENDMETHOD.
 
@@ -866,14 +997,22 @@ ENDCLASS.
 INITIALIZATION.
 *----------------------------------------------------------------------*
   t_b1 = '조회 조건 (비우면 전체)'.
-  t_b2 = 'CDS 매핑 (선택)'.
+  t_b2 = 'CDS 매핑 (사용처 — 비우면 안 함)'.
+
+  " CDS 사용처 범위 기본값: 고객 CDS
+  s_cds-sign   = 'I'.
+  s_cds-option = 'CP'.
+  s_cds-low    = 'Y*'.
+  APPEND s_cds.
+  s_cds-low    = 'Z*'.
+  APPEND s_cds.
   t_b3 = '출력'.
 
   " 선택 텍스트 (텍스트 요소를 안 만들어도 보이게)
   %_s_tab_%_app_%-text   = '테이블'.
   %_s_tcls_%_app_%-text  = '테이블 유형'.
   %_p_langu_%_app_%-text = '설명 언어'.
-  %_s_cds_%_app_%-text   = 'CDS 이름 (DDL 소스)'.
+  %_s_cds_%_app_%-text   = 'CDS 이름 범위'.
   %_p_only_%_app_%-text  = 'CDS 에 매핑된 필드만'.
   %_r_pc_%_app_%-text    = 'PC 파일로 저장'.
   %_r_srv_%_app_%-text   = '서버 파일로 저장 (AL11)'.

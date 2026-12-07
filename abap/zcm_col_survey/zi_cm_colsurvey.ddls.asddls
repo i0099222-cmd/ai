@@ -5,7 +5,7 @@
 //   $ 패키지(로컬 오브젝트) 테이블은 뺀다. TADIR 에 없는 테이블은 남긴다
 //   .INCLUDE / .APPEND 줄은 빼고 펼쳐진 필드만
 //   버전(AS4VERS)은 안 건다 — 활성(A) 줄은 항상 '0000'이고, 뷰 엔티티에서 NUMC 를 문자 리터럴과 비교하지 않으려고
-//   CDS 필드 매핑(DD27S 여러 단계 추적)은 재귀라서 CDS 로 못 한다 → 프로그램(ABAP)에 남김
+//   CDS 필드 매핑(사용처 인덱스 + CDS 소스 분석)은 문자열 분석이라 CDS 로 못 한다 → 프로그램(ABAP)에 남김
 // 클라우드 개발(ABAP Cloud)에서 쓰려면: ADT → Properties → API State → Use in Cloud Development = Released
 define view entity ZI_CM_ColSurvey
   as select from dd03l as f

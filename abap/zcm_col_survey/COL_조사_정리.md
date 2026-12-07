@@ -21,7 +21,7 @@
 | 출력 칸 | **모듈, 애플리케이션 컴포넌트, 키, 순번은 뺌** | 필요 없다고 확인함 (모듈 조건도 같이 뺌) |
 | 파일 | **10만 건씩 나눠서 여러 파일** | 엑셀 한 시트 최대 1,048,576행이라 전체를 한 파일에 못 담음. 한 테이블이 두 파일로 나뉘지 않게 테이블 경계에서 끊음 |
 | 개발 방식 | **SAP GUI 리포트 1개** | 1회성 용도라 가볍게. PC 저장이 바로 됨. 오래 걸리면 백그라운드 + 서버 저장 |
-| CDS 기준 | **CDS 이름을 넣었을 때만** CDS 칸을 채움 | 한 필드가 수십~수백 개 CDS에 쓰여서 전체 필드에 자동으로 붙이면 행이 폭증함. 필요한 CDS만 입력 |
+| CDS 기준 | **사용처(where-used)로 자동 매핑**. 기본 범위는 `Z*`, `Y*` CDS | 테이블마다 그 테이블을 직접 읽는 CDS를 찾아 필드 짝을 채움 (예: `ZTCM00010` → `ZCM_I_TEST01`). 표준 CDS(`I_*` 등)까지 넣으면 표준 테이블 한 필드에 CDS가 수십 개씩 붙어서 행이 폭증하므로 기본은 Z/Y만 |
 
 ### 검토했다가 뺀 방식
 
@@ -43,12 +43,14 @@
 ### 처리 흐름
 
 ```
-[선택화면]  조건(비우면 전체) / CDS(선택) / 출력 방식 / 파일 하나당 건수 / xlsx·csv
+[선택화면]  조건(비우면 전체) / CDS 이름 범위(기본 Z*, Y*) / 출력 방식 / 파일 하나당 건수 / xlsx·csv
      │
-     ├─ (조건이 비어 있으면) "전체 다운로드" 확인 팝업
-     ├─ 1) CDS 매핑 (CDS 이름을 넣었을 때만): DDLDEPENDENCY → DD27S
-     ├─ 2) 테이블 목록: DD02L + DD02T + TADIR ($ 패키지 제외)
-     ├─ 3) 테이블 500개씩 필드 조회: DD03L + DD04T + DD03T
+     ├─ (테이블 조건이 비어 있으면) "전체 다운로드" 확인 팝업
+     ├─ 1) 테이블 목록: DD02L + DD02T + TADIR ($ 패키지 제외)
+     ├─ 2) CDS 매핑 (CDS 이름 범위를 비우면 안 함)
+     │      ① DDLS_RIS_INDEX(CDS 사용처 인덱스)에서 1)의 테이블을 직접 읽는 CDS 찾기
+     │      ② 그 CDS 소스(DDDDLSRC)를 200개씩 읽어서 '[별칭.]필드 [as 이름]' 요소를 테이블 필드와 짝지음
+     ├─ 3) 테이블 500개씩 필드 조회: DD03L + DD04T + DD03T → 2)의 짝을 붙임
      │      → 출력 행을 버퍼에 쌓다가 "파일 하나당 건수"가 차면 파일 저장 후 비움
      │        (메모리에는 파일 한 개 분량만 올라감)
      └─ 4) 마지막 남은 것 저장 → 만든 파일 목록 출력
@@ -66,11 +68,11 @@
 | 테이블 유형 | 기본 `TRANSP`(투명 테이블). 구조까지 받으려면 `INTTAB` 추가 |
 | 설명 언어 | 기본 로그온 언어. 번역이 없으면 영어 설명 |
 
-**CDS 매핑 (선택)**
+**CDS 매핑 (사용처 — 비우면 안 함)**
 
 | 항목 | 설명 |
 |---|---|
-| CDS 이름 | DDL 소스 이름 (예: `I_PRODUCT`). 패턴 가능 |
+| CDS 이름 범위 | 찾을 CDS(DDL 소스 이름) 범위. 기본 `Z*`, `Y*`. 표준까지 보려면 `I_*` 등 추가 (행이 크게 늘어남). 비우면 CDS 칸을 안 채움 |
 | CDS에 매핑된 필드만 | CDS에 쓰인 필드만 출력 |
 
 **출력**
@@ -97,25 +99,42 @@
 | 데이터 타입 / 길이 / 소수점 | DD03L-DATATYPE / LENG / DECIMALS |
 | 체크 테이블 | DD03L-CHECKTABLE |
 | 필드 설명 | DD04T-DDTEXT (데이터 엘리먼트 없이 만든 필드는 DD03T) |
-| CDS | 입력한 CDS 이름 (DDL 소스 이름) |
-| CDS 필드 | DD27S-VIEWFIELD (SQL 뷰 필드명) |
+| CDS | 이 테이블을 직접 읽는 CDS 이름 (DDLS_RIS_INDEX로 찾고, 소스에 쓴 대소문자 그대로) |
+| CDS 필드 | CDS 소스(DDDDLSRC)의 요소 이름 (`as` 별칭이 있으면 별칭, 없으면 필드 이름 그대로) |
 
 - 처음 구상한 칸(모듈, table, field, dataelement, domainname, datatype, length, checktable, description, cdsfield)에서 **모듈은 빼고**, **패키지, 테이블 설명, 소수점, CDS 이름**을 추가함
 - `.INCLUDE` / `.APPEND` 줄 자체는 빼고, 펼쳐진 필드는 나옴 (Z append 필드 포함)
-- CDS를 넣은 경우, 한 필드가 CDS 여러 개(또는 같은 CDS의 여러 필드)에 쓰이면 줄이 그만큼 나뉨
+- 한 필드가 CDS 여러 개(또는 같은 CDS의 여러 필드)에 쓰이면 줄이 그만큼 나뉨. 어떤 CDS에도 안 쓰인 필드는 CDS 칸이 빈 한 줄
 
-## 6. CDS 매핑 범위 (CDS 이름을 넣었을 때)
+## 6. CDS 매핑 방식 (사용처)
+
+SE11/ADT의 "사용처 목록"과 같은 원리입니다. 기존 `zcl_cmsm_ddl_where_used`가 쓰는 방식을 필드 단위로 넓혔습니다.
+
+1. **CDS 찾기**: 표준 테이블 `DDLS_RIS_INDEX`(CDS 사용처 인덱스)에서 `USED_ARTIFACT_FULLNAME = '\TY:<테이블>'`인 CDS를 찾음 (CDS 이름 범위 안, `$` 패키지 CDS 제외)
+2. **필드 짝**: 그 CDS 소스(`DDDDLSRC`)에서 `select from` / `join` 대상과 별칭을 읽고, `{ … }` 요소 목록에서 `[별칭.]필드 [as 이름]` 모양만 골라 테이블 필드와 짝지음
+
+예시
+
+```
+ZTCM00010 (테이블)                 ZCM_I_TEST01 (CDS)
+  define view entity ZCM_I_Test01 as select from ztcm00010 as a { key a.docno as DocNo, a.erdat, ... }
+
+  → ZTCM00010 / DOCNO  →  CDS: ZCM_I_Test01 / CDS 필드: DocNo
+  → ZTCM00010 / ERDAT  →  CDS: ZCM_I_Test01 / CDS 필드: erdat
+```
 
 | 구분 | 결과 |
 |---|---|
-| DDIC 기반 CDS (`define view` + `@AbapCatalog.sqlViewName`) | 원천 테이블 필드까지 추적 (CDS 위에 CDS가 있어도 최대 10단계) |
-| CDS 뷰 엔티티 (`define view entity`) | **추적 불가** (SQL 뷰가 없음). 실행 후 팝업으로 이름을 알려 줌 |
-| 계산 필드 (case, cast, 연산 등) | 원천 필드가 없어서 빠짐 |
-| CDS 필드명 표기 | SQL 뷰 필드명이라 **대문자** (`Product` → `PRODUCT`) |
+| CDS 뷰 엔티티 (`define view entity`) / DDIC 기반 CDS (`define view`) | **둘 다 됨** |
+| `join`으로 붙인 테이블 | 별칭으로 어느 테이블 필드인지 구분해서 짝지음 |
+| 식으로 만든 요소 (`cast`, `case`, `coalesce`, 연산, 함수) | **빠짐** (원천 필드 하나로 정할 수 없음) |
+| 연관(`_Assoc`), 경로(`_Assoc.Field`), 파라미터 | 빠짐 |
+| CDS 위에 CDS (예: `I_` → `C_`) | **테이블을 직접 읽는 CDS(1단계)만** 나옴 |
+| `union` | 첫 번째 `select`만 읽음 |
+| projection view, custom entity | 테이블을 직접 안 읽어서 안 나옴 |
+| CDS 필드명 표기 | 소스에 쓴 대소문자 그대로 (`DocNo`, `erdat`) |
 
-뷰 엔티티까지 필요하면 다음 중 하나로 확장합니다.
-- SAP 표준 클래스 `CL_DD_DDL_FIELD_TRACKER` (`get_base_field_information`): 시스템 SE24에서 반환 구조를 확인한 뒤 적용
-- CDS 소스 원문(DDDDLSRC) 파싱: 기존 `zcl_cmsm_ddl_where_used=>source_chain` 방식을 필드 단위로 확장
+인덱스에 빠진 CDS가 있으면 (활성화했는데 매핑이 안 나오면) 개발 시스템에서 SE38 `SDDIC_DDLS_INDEX_ALL_SOURCES`를 한 번 실행해 인덱스를 다시 만듭니다 (기존 `zcl_cmsm_ddl_where_used` 주석과 같은 안내).
 
 ## 7. 전체 다운로드 실행 순서 (권장)
 
@@ -140,5 +159,5 @@
 | 활성화 | 소스는 시스템에서 문법 체크 전. 첫 활성화 때 오류 확인 필요 |
 | 전체 규모 | "건수만 확인"으로 실제 건수와 파일 개수를 먼저 볼 것 |
 | 실행 시간 | PC 저장이 시간 제한에 걸리는지 확인. 걸리면 서버 저장 + 백그라운드 |
-| CDS 매핑 범위 | 쓸 CDS가 뷰 엔티티라 빠지는 게 많으면 6장 방식으로 확장 |
+| CDS 매핑 | 먼저 테이블 `Z*` + 화면(ALV)으로 작게 돌려서 아는 CDS(예: `ZTCM00010` → `ZCM_I_TEST01`)가 맞게 나오는지 확인. 식 요소가 많아 빠지는 게 많으면 알려 주기 |
 | 코드 점검 경고 | 선택화면 글자를 SAP 내부 화면 필드에 직접 넣는 방식, 사용자 입력 경로로 서버 파일을 여는 부분은 코드 점검 도구에서 경고가 날 수 있음 (1회성 도구라 그대로 둠) |

@@ -9,7 +9,7 @@
 *&  · 테이블을 500개씩 끊어서 읽는다 → 메모리에는 파일 한 개 분량만 올라간다
 *&
 *&  · SAP 기준 : DD03L(필드) + DD02T(테이블 설명) + DD04T/DD03T(필드 설명)
-*&  · 모듈     : TADIR → TDEVC-COMPONENT → DF14L-PS_POSID 의 첫 마디 (FI-GL-GL → FI)
+*&  · 패키지   : TADIR. $ 패키지(로컬 오브젝트) 테이블은 뺀다
 *&  · CDS 기준 : (선택) CDS 이름을 넣었을 때만. DDIC 기반 CDS 의 SQL 뷰를 DD27S 로
 *&              원천 테이블 필드까지 따라간다 (최대 10단계). 뷰 엔티티는 추적 못 함 → 팝업
 *&  · 읽기만 한다. 저장·등록 없음.
@@ -21,13 +21,9 @@ TABLES sscrfields.
 TYPES:
   " 출력 한 줄 (= 엑셀 한 행). 칸 순서 = 엑셀 칸 순서
   BEGIN OF ty_out,
-    module     TYPE c LENGTH 10,            " 모듈 (컴포넌트 첫 마디)
-    appl_comp  TYPE df14l-ps_posid,         " 애플리케이션 컴포넌트
     devclass   TYPE tadir-devclass,         " 패키지
     tabname    TYPE dd03l-tabname,          " 테이블
     tabtext    TYPE dd02t-ddtext,           " 테이블 설명
-    position   TYPE i,                      " 필드 순번
-    keyflag    TYPE dd03l-keyflag,          " 키
     fieldname  TYPE dd03l-fieldname,        " 필드
     rollname   TYPE dd03l-rollname,         " 데이터 엘리먼트
     domname    TYPE dd03l-domname,          " 도메인
@@ -44,8 +40,7 @@ TYPES:
   " DD03L 에서 읽은 필드 한 줄
   BEGIN OF ty_raw,
     tabname    TYPE dd03l-tabname,
-    position   TYPE dd03l-position,
-    keyflag    TYPE dd03l-keyflag,
+    position   TYPE dd03l-position,         " 정렬용 (출력 안 함)
     fieldname  TYPE dd03l-fieldname,
     rollname   TYPE dd03l-rollname,
     domname    TYPE dd03l-domname,
@@ -78,7 +73,6 @@ TYPES:
 " 선택화면용
 DATA: gv_tabname  TYPE dd02l-tabname,
       gv_tabclass TYPE dd02l-tabclass,
-      gv_posid    TYPE df14l-ps_posid,
       gv_ddlname  TYPE ddldependency-ddlname.
 
 " 파일 저장 대화상자용
@@ -91,7 +85,6 @@ DATA: gv_f4_name TYPE string,
 *----------------------------------------------------------------------*
 SELECTION-SCREEN BEGIN OF BLOCK b1 WITH FRAME TITLE t_b1.
   SELECT-OPTIONS: s_tab  FOR gv_tabname,
-                  s_mod  FOR gv_posid NO INTERVALS,
                   s_tcls FOR gv_tabclass NO INTERVALS DEFAULT 'TRANSP'.
   PARAMETERS      p_langu TYPE sy-langu DEFAULT sy-langu.
 SELECTION-SCREEN END OF BLOCK b1.
@@ -141,7 +134,6 @@ CLASS lcl_col_survey DEFINITION FINAL.
         tabname  TYPE dd02l-tabname,
         tabtext  TYPE dd02t-ddtext,
         devclass TYPE tadir-devclass,
-        ps_posid TYPE df14l-ps_posid,
       END OF ty_tab,
 
       " 출력 칸 (ALV 제목·엑셀/CSV 헤더 공용)
@@ -154,7 +146,6 @@ CLASS lcl_col_survey DEFINITION FINAL.
           " 조회 조건
           mr_tab      TYPE tr_tab,
           mr_tcls     TYPE RANGE OF dd02l-tabclass,
-          mr_posid    TYPE RANGE OF df14l-ps_posid,
           mv_only     TYPE abap_bool,
           " 테이블 목록
           mt_tab      TYPE STANDARD TABLE OF ty_tab WITH EMPTY KEY,
@@ -223,13 +214,9 @@ CLASS lcl_col_survey IMPLEMENTATION.
   METHOD constructor.
 
     " 칸 제목 (ALV 제목, 엑셀·CSV 헤더). 순서 = 파일 칸 순서
-    mt_cols = VALUE #( ( name = 'MODULE'     text = `모듈` )
-                       ( name = 'APPL_COMP'  text = `애플리케이션 컴포넌트` )
-                       ( name = 'DEVCLASS'   text = `패키지` )
+    mt_cols = VALUE #( ( name = 'DEVCLASS'   text = `패키지` )
                        ( name = 'TABNAME'    text = `테이블` )
                        ( name = 'TABTEXT'    text = `테이블 설명` )
-                       ( name = 'POSITION'   text = `순번` )
-                       ( name = 'KEYFLAG'    text = `키` )
                        ( name = 'FIELDNAME'  text = `필드` )
                        ( name = 'ROLLNAME'   text = `데이터 엘리먼트` )
                        ( name = 'DOMNAME'    text = `도메인` )
@@ -254,7 +241,7 @@ CLASS lcl_col_survey IMPLEMENTATION.
     mv_only = xsdbool( p_only = abap_true AND s_cds[] IS NOT INITIAL ).   " CDS 를 넣었을 때만 의미 있음
 
     " 조건 없이 전체 → 한 번 확인 (건수만 확인·백그라운드는 묻지 않음)
-    IF s_tab[] IS INITIAL AND s_mod[] IS INITIAL AND s_cds[] IS INITIAL
+    IF s_tab[] IS INITIAL AND s_cds[] IS INITIAL
        AND r_cnt = abap_false AND sy-batch = abap_false.
       IF confirm_all( ) = abap_false.
         MESSAGE '취소했습니다.' TYPE 'S'.
@@ -264,7 +251,7 @@ CLASS lcl_col_survey IMPLEMENTATION.
 
     " 1) CDS 를 넣었으면 원천 필드 ↔ CDS 필드 매핑부터
     build_cds_map( ).
-    IF s_tab[] IS INITIAL AND s_mod[] IS INITIAL AND s_cds[] IS NOT INITIAL AND mt_map IS INITIAL.
+    IF s_tab[] IS INITIAL AND s_cds[] IS NOT INITIAL AND mt_map IS INITIAL.
       " CDS 만 넣었는데 하나도 못 따라감 → 의도치 않게 전체 조회가 되지 않게 여기서 끝
       MESSAGE |CDS 에서 원천 테이블을 찾지 못했습니다 (뷰 엔티티는 추적 불가): {
                concat_lines_of( table = mt_skip_cds sep = `, ` ) }| TYPE 'S' DISPLAY LIKE 'E'.
@@ -492,24 +479,16 @@ CLASS lcl_col_survey IMPLEMENTATION.
 
     mr_tcls = s_tcls[].
 
-    " 테이블: 입력한 테이블. 테이블·모듈 없이 CDS 만 넣었으면 CDS 가 읽는 원천 테이블만
+    " 테이블: 입력한 테이블. 테이블 없이 CDS 만 넣었으면 CDS 가 읽는 원천 테이블만
     "         아무것도 안 넣었으면 빈 조건 = 전체
     mr_tab = s_tab[].
-    IF mr_tab IS INITIAL AND s_mod[] IS INITIAL.
+    IF mr_tab IS INITIAL.
       LOOP AT mt_map INTO DATA(ls_m).
         IF NOT line_exists( mr_tab[ low = ls_m-base_tab ] ).
           APPEND VALUE #( sign = 'I' option = 'EQ' low = ls_m-base_tab ) TO mr_tab.
         ENDIF.
       ENDLOOP.
     ENDIF.
-
-    " 모듈: 'MM' → 컴포넌트 'MM' 또는 'MM-*'. 패턴(M* 등)은 컴포넌트에 그대로
-    LOOP AT s_mod INTO DATA(ls_mod).
-      APPEND ls_mod TO mr_posid.
-      IF ls_mod-option = 'EQ'.
-        APPEND VALUE #( sign = ls_mod-sign option = 'CP' low = |{ ls_mod-low }-*| ) TO mr_posid.
-      ENDIF.
-    ENDLOOP.
 
   ENDMETHOD.
 
@@ -527,11 +506,6 @@ CLASS lcl_col_survey IMPLEMENTATION.
                ON  o~pgmid    = 'R3TR'
                AND o~object   = 'TABL'
                AND o~obj_name = f~tabname
-             LEFT OUTER JOIN tdevc AS p
-               ON  p~devclass = o~devclass
-             LEFT OUTER JOIN df14l AS c
-               ON  c~fctr_id  = p~component
-               AND c~as4local = 'A'
       FIELDS COUNT( DISTINCT f~tabname ) AS cnt_tab,
              COUNT( * )                  AS cnt_fld
       WHERE f~tabname   IN @mr_tab
@@ -539,7 +513,7 @@ CLASS lcl_col_survey IMPLEMENTATION.
         AND f~as4vers   =  '0000'
         AND f~fieldname NOT LIKE '.%'
         AND h~tabclass  IN @mr_tcls
-        AND c~ps_posid  IN @mr_posid
+        AND ( o~devclass NOT LIKE '$%' OR o~devclass IS NULL )   " $ 패키지(로컬 오브젝트) 제외
       INTO @DATA(ls_cnt).
 
     DATA(lv_chunk) = COND i( WHEN p_chunk > 0 THEN p_chunk ELSE 100000 ).
@@ -586,20 +560,14 @@ CLASS lcl_col_survey IMPLEMENTATION.
                ON  o~pgmid    = 'R3TR'
                AND o~object   = 'TABL'
                AND o~obj_name = h~tabname
-             LEFT OUTER JOIN tdevc AS p
-               ON  p~devclass = o~devclass
-             LEFT OUTER JOIN df14l AS c
-               ON  c~fctr_id  = p~component
-               AND c~as4local = 'A'
       FIELDS h~tabname,
              coalesce( ht~ddtext, hte~ddtext ) AS tabtext,
-             o~devclass,
-             c~ps_posid
+             o~devclass
       WHERE h~tabname  IN @mr_tab
         AND h~as4local =  'A'
         AND h~as4vers  =  '0000'
         AND h~tabclass IN @mr_tcls
-        AND c~ps_posid IN @mr_posid
+        AND ( o~devclass NOT LIKE '$%' OR o~devclass IS NULL )    " $ 패키지(로컬 오브젝트) 제외
       ORDER BY h~tabname
       INTO CORRESPONDING FIELDS OF TABLE @mt_tab.
 
@@ -663,7 +631,6 @@ CLASS lcl_col_survey IMPLEMENTATION.
                AND ft~fieldname  = f~fieldname
       FIELDS f~tabname,
              f~position,
-             f~keyflag,
              f~fieldname,
              f~rollname,
              f~domname,
@@ -696,12 +663,9 @@ CLASS lcl_col_survey IMPLEMENTATION.
         READ TABLE mt_tabinfo INTO ms_tab WITH TABLE KEY tabname = ls_raw-tabname.
       ENDIF.
 
-      DATA(ls_out) = VALUE ty_out( appl_comp  = ms_tab-ps_posid
-                                   devclass   = ms_tab-devclass
+      DATA(ls_out) = VALUE ty_out( devclass   = ms_tab-devclass
                                    tabname    = ls_raw-tabname
                                    tabtext    = ms_tab-tabtext
-                                   position   = ls_raw-position
-                                   keyflag    = ls_raw-keyflag
                                    fieldname  = ls_raw-fieldname
                                    rollname   = ls_raw-rollname
                                    domname    = ls_raw-domname
@@ -710,7 +674,6 @@ CLASS lcl_col_survey IMPLEMENTATION.
                                    decimals   = ls_raw-decimals
                                    checktable = ls_raw-checktable
                                    fieldtext  = ls_raw-fieldtext ).
-      SPLIT ms_tab-ps_posid AT '-' INTO ls_out-module DATA(lv_rest).
 
       " CDS 매핑이 있으면 매핑 수만큼 줄을 나눠서
       DATA(lv_found) = abap_false.
@@ -908,7 +871,6 @@ INITIALIZATION.
 
   " 선택 텍스트 (텍스트 요소를 안 만들어도 보이게)
   %_s_tab_%_app_%-text   = '테이블'.
-  %_s_mod_%_app_%-text   = '모듈 (FI, MM …)'.
   %_s_tcls_%_app_%-text  = '테이블 유형'.
   %_p_langu_%_app_%-text = '설명 언어'.
   %_s_cds_%_app_%-text   = 'CDS 이름 (DDL 소스)'.

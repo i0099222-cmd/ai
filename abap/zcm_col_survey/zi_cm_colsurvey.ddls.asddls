@@ -2,7 +2,7 @@
 @EndUserText.label: 'COL 조사 - 테이블 필드 정의'
 // [Standard ABAP 패키지] DD03L 한 줄 = 한 행 (ZCM_COL_SURVEY 의 조회를 CDS 로 옮긴 것)
 //   설명: 로그온 언어 → 없으면 영어. 데이터 엘리먼트 없이 만든 필드는 DD03T
-//   모듈: 애플리케이션 컴포넌트의 '-' 앞 (FI-GL-GL → FI). 컴포넌트 없는 Z 테이블은 빈 값
+//   $ 패키지(로컬 오브젝트) 테이블은 뺀다. TADIR 에 없는 테이블은 남긴다
 //   .INCLUDE / .APPEND 줄은 빼고 펼쳐진 필드만
 //   버전(AS4VERS)은 안 건다 — 활성(A) 줄은 항상 '0000'이고, 뷰 엔티티에서 NUMC 를 문자 리터럴과 비교하지 않으려고
 //   CDS 필드 매핑(DD27S 여러 단계 추적)은 재귀라서 CDS 로 못 한다 → 프로그램(ABAP)에 남김
@@ -33,31 +33,18 @@ define view entity ZI_CM_ColSurvey
                                  and ft.ddlanguage = $session.system_language
                                  and ft.as4local   = 'A'
 
-    // 패키지 → 애플리케이션 컴포넌트
+    // 패키지
     left outer join tadir as o   on  o.pgmid    = 'R3TR'
                                  and o.object   = 'TABL'
                                  and o.obj_name = f.tabname
-    left outer join tdevc as p   on  p.devclass = o.devclass
-    left outer join df14l as c   on  c.fctr_id  = p.component
-                                 and c.as4local = 'A'
 {
   key f.tabname                                                   as TableName,
   key f.fieldname                                                 as FieldName,
 
-      // 모듈 = 컴포넌트의 '-' 앞 (2~4글자). '-' 가 없으면 컴포넌트 그대로
-      case instr( c.ps_posid, '-' )
-        when 3 then cast( left( c.ps_posid, 2 ) as abap.char( 24 ) )
-        when 4 then cast( left( c.ps_posid, 3 ) as abap.char( 24 ) )
-        when 5 then cast( left( c.ps_posid, 4 ) as abap.char( 24 ) )
-        else        cast( c.ps_posid            as abap.char( 24 ) )
-      end                                                         as Module,
-      c.ps_posid                                                  as ApplComponent,
       o.devclass                                                  as Package,
       coalesce( ht.ddtext, hte.ddtext )                           as TableText,
       h.tabclass                                                  as TableClass,
 
-      f.position                                                  as Position,
-      f.keyflag                                                   as IsKey,
       f.rollname                                                  as DataElement,
       f.domname                                                   as DomainName,
       f.datatype                                                  as DataType,
@@ -69,3 +56,5 @@ define view entity ZI_CM_ColSurvey
 where
       f.as4local  = 'A'
   and f.fieldname not like '.%'
+  and (    o.devclass is null
+        or o.devclass not like '$%' )

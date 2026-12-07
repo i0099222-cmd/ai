@@ -11,6 +11,7 @@
 *&
 *&  · SAP 기준 : DD03L(필드) + DD02T(테이블 설명) + DD04T/DD03T(필드 설명)
 *&  · 패키지   : TADIR. $ 패키지(로컬 오브젝트) 테이블은 뺀다
+*&  · 애플리케이션 컴포넌트 조건: 패키지 → TDEVC-COMPONENT → DF14L-PS_POSID (FCM 을 넣으면 FCM-* 까지)
 *&  · CDS 기준 : 사용처 — 테이블을 직접 읽는 CDS 를 CDS 사용처 인덱스(DDLS_RIS_INDEX)로 찾고
 *&              CDS 소스(DDDDLSRC)의 요소 목록에서 '[별칭.]필드 [as 이름]' 을 읽어 필드 짝을 만든다
 *&              (뷰 엔티티·DDIC 기반 둘 다. 기본 범위 Z*, Y*. 식(cast·case 등)으로 만든 요소는 빠짐)
@@ -67,6 +68,7 @@ TYPES:
 " 선택화면용
 DATA: gv_tabname  TYPE dd02l-tabname,
       gv_tabclass TYPE dd02l-tabclass,
+      gv_posid    TYPE df14l-ps_posid,
       gv_ddlname  TYPE ddlname.
 
 " 파일 저장 대화상자용
@@ -79,6 +81,7 @@ DATA: gv_f4_name TYPE string,
 *----------------------------------------------------------------------*
 SELECTION-SCREEN BEGIN OF BLOCK b1 WITH FRAME TITLE t_b1.
   SELECT-OPTIONS: s_tab  FOR gv_tabname,
+                  s_comp FOR gv_posid NO INTERVALS,                  " 애플리케이션 컴포넌트 (예: FCM, SCM)
                   s_tcls FOR gv_tabclass NO INTERVALS DEFAULT 'TRANSP'.
   PARAMETERS      p_langu TYPE sy-langu DEFAULT sy-langu.
 SELECTION-SCREEN END OF BLOCK b1.
@@ -141,6 +144,7 @@ CLASS lcl_col_survey DEFINITION FINAL.
           " 조회 조건
           mr_tab      TYPE tr_tab,
           mr_tcls     TYPE RANGE OF dd02l-tabclass,
+          mr_comp     TYPE RANGE OF df14l-ps_posid,
           mv_only     TYPE abap_bool,
           " 테이블 목록
           mt_tab      TYPE STANDARD TABLE OF ty_tab WITH EMPTY KEY,
@@ -246,7 +250,7 @@ CLASS lcl_col_survey IMPLEMENTATION.
     mv_one  = xsdbool( r_one  = abap_true AND s_cds[] IS NOT INITIAL ).
 
     " 테이블 조건 없이 전체 → 한 번 확인 (건수만 확인·백그라운드는 묻지 않음)
-    IF s_tab[] IS INITIAL AND r_cnt = abap_false AND sy-batch = abap_false.
+    IF s_tab[] IS INITIAL AND s_comp[] IS INITIAL AND r_cnt = abap_false AND sy-batch = abap_false.
       IF confirm_all( ) = abap_false.
         MESSAGE '취소했습니다.' TYPE 'S'.
         RETURN.
@@ -695,6 +699,15 @@ CLASS lcl_col_survey IMPLEMENTATION.
     " 테이블: 입력한 테이블. 비우면 전체
     mr_tab = s_tab[].
 
+    " 애플리케이션 컴포넌트: FCM 을 넣으면 FCM 과 그 아래(FCM-*)까지
+    CLEAR mr_comp.
+    LOOP AT s_comp INTO DATA(ls_comp).
+      APPEND ls_comp TO mr_comp.
+      IF ls_comp-option = 'EQ'.
+        APPEND VALUE #( sign = ls_comp-sign option = 'CP' low = |{ ls_comp-low }-*| ) TO mr_comp.
+      ENDIF.
+    ENDLOOP.
+
   ENDMETHOD.
 
 
@@ -711,6 +724,11 @@ CLASS lcl_col_survey IMPLEMENTATION.
                ON  o~pgmid    = 'R3TR'
                AND o~object   = 'TABL'
                AND o~obj_name = f~tabname
+             LEFT OUTER JOIN tdevc AS p                 " 패키지 → 애플리케이션 컴포넌트
+               ON  p~devclass = o~devclass
+             LEFT OUTER JOIN df14l AS c
+               ON  c~fctr_id  = p~component
+               AND c~as4local = 'A'
       FIELDS COUNT( DISTINCT f~tabname ) AS cnt_tab,
              COUNT( * )                  AS cnt_fld
       WHERE f~tabname   IN @mr_tab
@@ -718,6 +736,7 @@ CLASS lcl_col_survey IMPLEMENTATION.
         AND f~as4vers   =  '0000'
         AND f~fieldname NOT LIKE '.%'
         AND h~tabclass  IN @mr_tcls
+        AND c~ps_posid  IN @mr_comp                              " 비우면 조건 없음
         AND ( o~devclass NOT LIKE '$%' OR o~devclass IS NULL )   " $ 패키지(로컬 오브젝트) 제외
       INTO @DATA(ls_cnt).
 
@@ -767,6 +786,11 @@ CLASS lcl_col_survey IMPLEMENTATION.
                ON  o~pgmid    = 'R3TR'
                AND o~object   = 'TABL'
                AND o~obj_name = h~tabname
+             LEFT OUTER JOIN tdevc AS p                 " 패키지 → 애플리케이션 컴포넌트
+               ON  p~devclass = o~devclass
+             LEFT OUTER JOIN df14l AS c
+               ON  c~fctr_id  = p~component
+               AND c~as4local = 'A'
       FIELDS h~tabname,
              coalesce( ht~ddtext, hte~ddtext ) AS tabtext,
              o~devclass
@@ -774,6 +798,7 @@ CLASS lcl_col_survey IMPLEMENTATION.
         AND h~as4local =  'A'
         AND h~as4vers  =  '0000'
         AND h~tabclass IN @mr_tcls
+        AND c~ps_posid IN @mr_comp                                " 비우면 조건 없음
         AND ( o~devclass NOT LIKE '$%' OR o~devclass IS NULL )    " $ 패키지(로컬 오브젝트) 제외
       ORDER BY h~tabname
       INTO CORRESPONDING FIELDS OF TABLE @mt_tab.
@@ -1077,6 +1102,7 @@ INITIALIZATION.
 
   " 선택 텍스트 (텍스트 요소를 안 만들어도 보이게)
   %_s_tab_%_app_%-text   = '테이블'.
+  %_s_comp_%_app_%-text  = '애플리케이션 컴포넌트'.
   %_s_tcls_%_app_%-text  = '테이블 유형'.
   %_p_langu_%_app_%-text = '설명 언어'.
   %_s_cds_%_app_%-text   = 'CDS 이름 범위'.

@@ -6,7 +6,7 @@
 *&  · 조건을 비우면 시스템 전체 필드. 수백만 건일 수 있어서 파일을 나눠 저장한다
 *&    (기본 10만 건씩: SAP_TABLE_FIELDS_<날짜>_<시간>_001.xlsx, _002.xlsx …, 한 테이블은 두 파일로 안 나뉨)
 *&    파일 이름에 실행 날짜·시간이 붙어서 다시 받아도 앞 파일과 안 부딪힌다. 파일이 하나뿐이면 번호 없음
-*&  · 저장 위치: PC(포그라운드) 또는 서버 AL11(백그라운드 가능 — 시간 제한 걱정 없음)
+*&  · 저장 위치: PC (SAP GUI 에서 F8). 화면(ALV) 표시·건수만 확인도 가능
 *&  · 테이블을 500개씩 끊어서 읽는다 → 메모리에는 파일 한 개 분량만 올라간다
 *&
 *&  · SAP 기준 : DD03L(필드) + DD02T(테이블 설명) + DD04T/DD03T(필드 설명)
@@ -92,11 +92,9 @@ SELECTION-SCREEN END OF BLOCK b2.
 
 SELECTION-SCREEN BEGIN OF BLOCK b3 WITH FRAME TITLE t_b3.
   PARAMETERS: r_pc    RADIOBUTTON GROUP out DEFAULT 'X' USER-COMMAND out,  " PC 파일
-              r_srv   RADIOBUTTON GROUP out,                               " 서버 파일 (AL11)
               r_alv   RADIOBUTTON GROUP out,                               " 화면
               r_cnt   RADIOBUTTON GROUP out.                               " 건수만
-  PARAMETERS: p_file  TYPE localfile MODIF ID pc,
-              p_sfile TYPE localfile MODIF ID srv,
+  PARAMETERS: p_file  TYPE localfile MODIF ID fil,
               p_chunk TYPE i DEFAULT 100000 MODIF ID fil.
   PARAMETERS: p_xlsx  RADIOBUTTON GROUP fmt DEFAULT 'X' MODIF ID fil,
               p_csv   RADIOBUTTON GROUP fmt MODIF ID fil.
@@ -240,7 +238,7 @@ CLASS lcl_col_survey IMPLEMENTATION.
   METHOD run.
 
     IF sy-batch = abap_true AND r_pc = abap_true.
-      MESSAGE '백그라운드에서는 PC로 저장할 수 없습니다. 서버 파일로 실행하세요.' TYPE 'S' DISPLAY LIKE 'E'.
+      MESSAGE '백그라운드에서는 PC로 저장할 수 없습니다. F8로 실행하세요.' TYPE 'S' DISPLAY LIKE 'E'.
       RETURN.
     ENDIF.
 
@@ -263,7 +261,7 @@ CLASS lcl_col_survey IMPLEMENTATION.
       RETURN.
     ENDIF.
 
-    IF r_pc = abap_true OR r_srv = abap_true.
+    IF r_pc = abap_true.
       set_file_base( ).
     ENDIF.
 
@@ -299,7 +297,7 @@ CLASS lcl_col_survey IMPLEMENTATION.
         RETURN.
       ENDIF.
       MESSAGE |파일 { mv_part }개, 총 { mv_total NUMBER = USER }건 저장 완료| TYPE 'S'.
-      " 만든 파일 목록 (백그라운드면 스풀에 남는다)
+      " 만든 파일 목록
       DATA(lv_head) = |파일 { mv_part }개, 총 { mv_total NUMBER = USER }건|.
       DATA(lv_cds)  = COND string(
         WHEN mv_one = abap_true
@@ -738,7 +736,7 @@ CLASS lcl_col_survey IMPLEMENTATION.
     " 입력한 경로에서 확장자를 떼고 실행 날짜·시간을 붙인다 (실행할 때마다 새 이름 → 같은 이름 파일과 안 부딪힘)
     "   예: C:\temp\SAP_TABLE_FIELDS → C:\temp\SAP_TABLE_FIELDS_20261207_143015.xlsx
     "   파일이 여러 개면 _001, _002 … 를 더 붙인다 (flush)
-    DATA(lv_file) = COND string( WHEN r_pc = abap_true THEN p_file ELSE p_sfile ).
+    DATA(lv_file) = CONV string( p_file ).
     FIND PCRE `\.[^.\\/]*$` IN lv_file MATCH OFFSET DATA(lv_off).
     IF sy-subrc = 0.
       lv_file = substring( val = lv_file len = lv_off ).
@@ -981,62 +979,34 @@ CLASS lcl_col_survey IMPLEMENTATION.
 
   METHOD save_file.
 
-    IF r_pc = abap_true.
-      " ── PC ──
-      IF p_csv = abap_true.
-        DATA(lt_csv) = it_csv.
-        cl_gui_frontend_services=>gui_download(
-          EXPORTING
-            filename  = iv_file
-            filetype  = 'ASC'
-            codepage  = '4110'                 " UTF-8
-            write_bom = abap_true              " 엑셀에서 한글 안 깨지게
-          CHANGING
-            data_tab  = lt_csv
-          EXCEPTIONS
-            OTHERS    = 1 ).
-      ELSE.
-        DATA(lt_bin) = cl_bcs_convert=>xstring_to_solix( iv_xlsx ).
-        cl_gui_frontend_services=>gui_download(
-          EXPORTING
-            bin_filesize = xstrlen( iv_xlsx )
-            filename     = iv_file
-            filetype     = 'BIN'
-          CHANGING
-            data_tab     = lt_bin
-          EXCEPTIONS
-            OTHERS       = 1 ).
-      ENDIF.
-      IF sy-subrc <> 0.
-        MESSAGE |PC 파일 저장 실패: { iv_file } (폴더가 있는지, 같은 파일이 엑셀에 열려 있지 않은지 확인)| TYPE 'E'.
-      ENDIF.
-      RETURN.
+    " PC 로 저장 (SAP GUI). xlsx 는 바이너리, CSV 는 UTF-8 + BOM
+    IF p_csv = abap_true.
+      DATA(lt_csv) = it_csv.
+      cl_gui_frontend_services=>gui_download(
+        EXPORTING
+          filename  = iv_file
+          filetype  = 'ASC'
+          codepage  = '4110'                 " UTF-8
+          write_bom = abap_true              " 엑셀에서 한글 안 깨지게
+        CHANGING
+          data_tab  = lt_csv
+        EXCEPTIONS
+          OTHERS    = 1 ).
+    ELSE.
+      DATA(lt_bin) = cl_bcs_convert=>xstring_to_solix( iv_xlsx ).
+      cl_gui_frontend_services=>gui_download(
+        EXPORTING
+          bin_filesize = xstrlen( iv_xlsx )
+          filename     = iv_file
+          filetype     = 'BIN'
+        CHANGING
+          data_tab     = lt_bin
+        EXCEPTIONS
+          OTHERS       = 1 ).
     ENDIF.
-
-    " ── 서버 (AL11) ──
-    TRY.
-        IF p_csv = abap_true.
-          OPEN DATASET iv_file FOR OUTPUT IN TEXT MODE ENCODING UTF-8 WITH BYTE-ORDER MARK.
-        ELSE.
-          OPEN DATASET iv_file FOR OUTPUT IN BINARY MODE.
-        ENDIF.
-        IF sy-subrc <> 0.
-          MESSAGE |서버 파일을 열 수 없습니다 (경로·권한 확인): { iv_file }| TYPE 'E'.
-        ENDIF.
-
-        IF p_csv = abap_true.
-          LOOP AT it_csv INTO DATA(lv_line).
-            TRANSFER lv_line TO iv_file.
-          ENDLOOP.
-        ELSE.
-          TRANSFER iv_xlsx TO iv_file.
-        ENDIF.
-        CLOSE DATASET iv_file.
-
-      CATCH cx_sy_file_access_error INTO DATA(lx_file).
-        CLOSE DATASET iv_file.
-        MESSAGE |서버 파일 저장 실패: { iv_file } ({ lx_file->get_text( ) })| TYPE 'E'.
-    ENDTRY.
+    IF sy-subrc <> 0.
+      MESSAGE |PC 파일 저장 실패: { iv_file } (폴더가 있는지, 같은 파일이 엑셀에 열려 있지 않은지 확인)| TYPE 'E'.
+    ENDIF.
 
   ENDMETHOD.
 
@@ -1114,11 +1084,9 @@ INITIALIZATION.
   %_r_all_%_app_%-text   = 'CDS 전부 (CDS 수만큼 줄 나눔)'.
   %_p_only_%_app_%-text  = 'CDS 에 매핑된 필드만'.
   %_r_pc_%_app_%-text    = 'PC 파일로 저장'.
-  %_r_srv_%_app_%-text   = '서버 파일로 저장 (AL11)'.
   %_r_alv_%_app_%-text   = '화면(ALV) 표시'.
   %_r_cnt_%_app_%-text   = '건수만 확인'.
   %_p_file_%_app_%-text  = 'PC 파일 경로'.
-  %_p_sfile_%_app_%-text = '서버 파일 경로'.
   %_p_chunk_%_app_%-text = '파일 하나당 건수'.
   %_p_xlsx_%_app_%-text  = '엑셀 (xlsx)'.
   %_p_csv_%_app_%-text   = 'CSV (빠름)'.
@@ -1130,12 +1098,8 @@ AT SELECTION-SCREEN OUTPUT.
   " 고른 출력 방식에 맞는 칸만 입력
   LOOP AT SCREEN.
     CASE screen-group1.
-      WHEN 'PC'.
-        screen-input = COND #( WHEN r_pc = abap_true THEN '1' ELSE '0' ).
-      WHEN 'SRV'.
-        screen-input = COND #( WHEN r_srv = abap_true THEN '1' ELSE '0' ).
       WHEN 'FIL'.
-        screen-input = COND #( WHEN r_pc = abap_true OR r_srv = abap_true THEN '1' ELSE '0' ).
+        screen-input = COND #( WHEN r_pc = abap_true THEN '1' ELSE '0' ).
       WHEN OTHERS.
         CONTINUE.
     ENDCASE.
@@ -1169,15 +1133,12 @@ AT SELECTION-SCREEN.
   CHECK sscrfields-ucomm = 'ONLI' OR sscrfields-ucomm = 'SJOB'.   " 실행(F8) / 백그라운드(F9)
 
   IF sscrfields-ucomm = 'SJOB' AND r_pc = abap_true.
-    MESSAGE '백그라운드 실행은 "서버 파일로 저장"만 됩니다.' TYPE 'E'.
+    MESSAGE 'PC 파일 저장은 백그라운드로 실행할 수 없습니다. F8로 실행하세요.' TYPE 'E'.
   ENDIF.
   IF r_pc = abap_true AND p_file IS INITIAL.
     MESSAGE 'PC 파일 경로를 입력하세요 (F4).' TYPE 'E'.
   ENDIF.
-  IF r_srv = abap_true AND p_sfile IS INITIAL.
-    MESSAGE '서버 파일 경로를 입력하세요 (AL11 에서 쓸 수 있는 디렉터리).' TYPE 'E'.
-  ENDIF.
-  IF ( r_pc = abap_true OR r_srv = abap_true ) AND ( p_chunk < 1000 OR p_chunk > 1000000 ).
+  IF r_pc = abap_true AND ( p_chunk < 1000 OR p_chunk > 1000000 ).
     MESSAGE '파일 하나당 건수는 1,000 ~ 1,000,000 사이로 입력하세요.' TYPE 'E'.
   ENDIF.
 

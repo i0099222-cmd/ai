@@ -4,7 +4,8 @@
 *& COL 조사 — SAP 테이블/필드 정의(DDIC) 전체 다운로드 (SAP GUI, 1회성)
 *&
 *&  · 조건을 비우면 시스템 전체 필드. 수백만 건일 수 있어서 파일을 나눠 저장한다
-*&    (기본 10만 건씩: COL_조사_001.xlsx, _002.xlsx …, 한 테이블은 두 파일로 안 나뉨)
+*&    (기본 10만 건씩: SAP_TABLE_FIELDS_<날짜>_<시간>_001.xlsx, _002.xlsx …, 한 테이블은 두 파일로 안 나뉨)
+*&    파일 이름에 실행 날짜·시간이 붙어서 다시 받아도 앞 파일과 안 부딪힌다. 파일이 하나뿐이면 번호 없음
 *&  · 저장 위치: PC(포그라운드) 또는 서버 AL11(백그라운드 가능 — 시간 제한 걱정 없음)
 *&  · 테이블을 500개씩 끊어서 읽는다 → 메모리에는 파일 한 개 분량만 올라간다
 *&
@@ -193,7 +194,8 @@ CLASS lcl_col_survey DEFINITION FINAL.
         RETURNING VALUE(rt_raw) TYPE tt_raw,
       add_rows
         IMPORTING it_raw TYPE tt_raw,
-      flush,
+      flush
+        IMPORTING iv_last TYPE abap_bool DEFAULT abap_false,
       to_csv
         RETURNING VALUE(rt_csv) TYPE string_table,
       csv_value
@@ -291,7 +293,7 @@ CLASS lcl_col_survey IMPLEMENTATION.
       ENDIF.
       create_salv( )->display( ).
     ELSE.
-      flush( ).                                         " 남은 것 마지막 파일로
+      flush( iv_last = abap_true ).                     " 남은 것 마지막 파일로
       IF mv_part = 0.
         MESSAGE '조회된 데이터가 없습니다.' TYPE 'S' DISPLAY LIKE 'E'.
         RETURN.
@@ -733,14 +735,16 @@ CLASS lcl_col_survey IMPLEMENTATION.
 
   METHOD set_file_base.
 
-    " 입력한 경로에서 확장자를 떼고, 저장할 때 _001.xlsx / _002.xlsx … 를 붙인다
+    " 입력한 경로에서 확장자를 떼고 실행 날짜·시간을 붙인다 (실행할 때마다 새 이름 → 같은 이름 파일과 안 부딪힘)
+    "   예: C:\temp\SAP_TABLE_FIELDS → C:\temp\SAP_TABLE_FIELDS_20261207_143015.xlsx
+    "   파일이 여러 개면 _001, _002 … 를 더 붙인다 (flush)
     DATA(lv_file) = COND string( WHEN r_pc = abap_true THEN p_file ELSE p_sfile ).
     FIND PCRE `\.[^.\\/]*$` IN lv_file MATCH OFFSET DATA(lv_off).
     IF sy-subrc = 0.
       lv_file = substring( val = lv_file len = lv_off ).
     ENDIF.
 
-    mv_base = lv_file.
+    mv_base = |{ lv_file }_{ sy-datlo }_{ sy-timlo }|.
     mv_ext  = COND #( WHEN p_csv = abap_true THEN `csv` ELSE `xlsx` ).
 
   ENDMETHOD.
@@ -918,8 +922,12 @@ CLASS lcl_col_survey IMPLEMENTATION.
 
     CHECK mt_buf IS NOT INITIAL.
 
+    " 파일이 하나뿐이면(처음이자 마지막) 번호 없이, 여러 개면 _001, _002 …
     mv_part = mv_part + 1.
-    DATA(lv_file) = |{ mv_base }_{ mv_part WIDTH = 3 ALIGN = RIGHT PAD = '0' }.{ mv_ext }|.
+    DATA(lv_file) = COND string(
+      WHEN iv_last = abap_true AND mv_part = 1
+      THEN |{ mv_base }.{ mv_ext }|
+      ELSE |{ mv_base }_{ mv_part WIDTH = 3 ALIGN = RIGHT PAD = '0' }.{ mv_ext }| ).
 
     progress( |파일 { mv_part } 만드는 중… ({ lines( mt_buf ) NUMBER = USER }건)| ).
 
@@ -1000,7 +1008,7 @@ CLASS lcl_col_survey IMPLEMENTATION.
             OTHERS       = 1 ).
       ENDIF.
       IF sy-subrc <> 0.
-        MESSAGE |PC 파일 저장 실패: { iv_file }| TYPE 'E'.
+        MESSAGE |PC 파일 저장 실패: { iv_file } (폴더가 있는지, 같은 파일이 엑셀에 열려 있지 않은지 확인)| TYPE 'E'.
       ENDIF.
       RETURN.
     ENDIF.
@@ -1141,14 +1149,15 @@ AT SELECTION-SCREEN ON VALUE-REQUEST FOR p_file.
   CLEAR: gv_f4_name, gv_f4_path, gv_f4_full.
   cl_gui_frontend_services=>file_save_dialog(
     EXPORTING
-      default_extension = COND #( WHEN p_csv = abap_true THEN `csv` ELSE `xlsx` )
-      default_file_name = |COL_조사_{ sy-datum }|
+      default_extension   = COND #( WHEN p_csv = abap_true THEN `csv` ELSE `xlsx` )
+      default_file_name   = `SAP_TABLE_FIELDS`      " 실행할 때 _날짜_시간 이 붙는다
+      prompt_on_overwrite = abap_false              " 이름이 매번 달라지므로 덮어쓰기 질문 안 함
     CHANGING
-      filename          = gv_f4_name
-      path              = gv_f4_path
-      fullpath          = gv_f4_full
+      filename            = gv_f4_name
+      path                = gv_f4_path
+      fullpath            = gv_f4_full
     EXCEPTIONS
-      OTHERS            = 1 ).
+      OTHERS              = 1 ).
   IF sy-subrc = 0 AND gv_f4_full IS NOT INITIAL.
     p_file = gv_f4_full.
   ENDIF.

@@ -3,7 +3,7 @@
 *&---------------------------------------------------------------------*
 *& COL 조사 — SAP 테이블/필드 정의(DDIC) 전체 다운로드 (SAP GUI, 1회성)
 *&
-*&  · 조건을 비우면 시스템 전체 필드. 수백만 건일 수 있어서 파일을 나눠 저장한다
+*&  · 기본은 업무 모듈 전부 + Z·Y 테이블. '전체'면 시스템 전체 필드. 수십만~수백만 건이라 파일을 나눠 저장한다
 *&    (기본 10만 건씩: SAP_TABLE_FIELDS_<날짜>_<시간>_001.xlsx, _002.xlsx …, 한 테이블은 두 파일로 안 나뉨)
 *&    파일 이름에 실행 날짜·시간이 붙어서 다시 받아도 앞 파일과 안 부딪힌다. 파일이 하나뿐이면 번호 없음
 *&  · 저장 위치: PC (SAP GUI 에서 F8). 화면(ALV) 표시·건수만 확인도 가능
@@ -12,9 +12,12 @@
 *&  · SAP 기준 : DD03L(필드) + DD02T(테이블 설명) + DD04T/DD03T(필드 설명)
 *&  · 패키지   : TADIR. $ 패키지(로컬 오브젝트) 테이블은 뺀다
 *&  · 애플리케이션 컴포넌트: 패키지 → TDEVC-COMPONENT → DF14L-PS_POSID (예: CSKS → CO-OM, T001W → LO-MD-PL)
-*&  · 업무 영역: 애플리케이션 컴포넌트 첫 마디로 FCM / SCM 을 정한다 (constructor 의 mt_area 표)
-*&              기본은 FCM + SCM 만 조회. 컴포넌트가 없거나 다른 모듈(BC, CA 등) 테이블은 빠짐
-*&              '전체'를 고르면 업무 영역 상관없이 시스템 전체
+*&  · 조회 범위(기본): 업무 모듈 전부 + Z·Y 테이블
+*&      - 애플리케이션 컴포넌트가 있는 테이블은 모두 (FI-GL, FI-AP, FI-AA, SD-SLS, PM, WM, PA·PY(HR) … 하위 전부)
+*&      - 기술 영역(BC 베이시스, SV, XX, BW)만 뺀다 → constructor 의 mt_tech 표
+*&      - Z·Y 테이블은 컴포넌트가 없어도 무조건 넣는다 ($ 패키지 로컬 오브젝트만 뺌)
+*&      - 컴포넌트가 없는 표준 테이블은 어느 모듈에도 안 속해서 빠짐
+*&    '전체'를 고르면 기술 영역·컴포넌트 없는 테이블까지 시스템 전체
 *&    애플리케이션 컴포넌트 조건에 FI 처럼 넣으면 FI 와 FI-* 까지 (더 좁힐 때)
 *&  · CDS 기준 : 사용처 — 테이블을 직접 읽는 CDS 를 CDS 사용처 인덱스(DDLS_RIS_INDEX)로 찾고
 *&              CDS 소스(DDDDLSRC)의 요소 목록에서 '[별칭.]필드 [as 이름]' 을 읽어 필드 짝을 만든다
@@ -29,7 +32,6 @@ TABLES sscrfields.
 TYPES:
   " 출력 한 줄 (= 엑셀 한 행). 칸 순서 = 엑셀 칸 순서
   BEGIN OF ty_out,
-    area       TYPE c LENGTH 3,             " 업무 영역 (FCM / SCM)
     appl_comp  TYPE df14l-ps_posid,         " 애플리케이션 컴포넌트
     devclass   TYPE tadir-devclass,         " 패키지
     tabname    TYPE dd03l-tabname,          " 테이블
@@ -86,10 +88,8 @@ DATA: gv_f4_name TYPE string,
 * 선택화면 (선택 텍스트는 INITIALIZATION 에서 코드로 넣는다 → 텍스트 요소 따로 안 만들어도 됨)
 *----------------------------------------------------------------------*
 SELECTION-SCREEN BEGIN OF BLOCK b1 WITH FRAME TITLE t_b1.
-  PARAMETERS: r_both RADIOBUTTON GROUP area DEFAULT 'X',    " 업무 영역 FCM + SCM
-              r_fcm  RADIOBUTTON GROUP area,                " FCM 만
-              r_scm  RADIOBUTTON GROUP area,                " SCM 만
-              r_any  RADIOBUTTON GROUP area.                " 전체 (업무 영역 상관없이)
+  PARAMETERS: r_biz RADIOBUTTON GROUP scop DEFAULT 'X',     " 업무 모듈 전부 + Z·Y 테이블
+              r_any RADIOBUTTON GROUP scop.                 " 전체 (기술 영역 포함)
   SELECT-OPTIONS: s_tab  FOR gv_tabname,
                   s_comp FOR gv_posid NO INTERVALS,                  " 애플리케이션 컴포넌트로 더 좁힐 때 (예: FI, CO-OM)
                   s_tcls FOR gv_tabclass NO INTERVALS DEFAULT 'TRANSP'.
@@ -135,14 +135,7 @@ CLASS lcl_col_survey DEFINITION FINAL.
         tabtext   TYPE dd02t-ddtext,
         devclass  TYPE tadir-devclass,
         appl_comp TYPE df14l-ps_posid,
-        area      TYPE c LENGTH 3,
       END OF ty_tab,
-
-      " 업무 영역 ← 최상위 모듈 (애플리케이션 컴포넌트 첫 마디)
-      BEGIN OF ty_area,
-        top  TYPE c LENGTH 10,
-        area TYPE c LENGTH 3,
-      END OF ty_area,
 
       " 테이블 ↔ CDS 한 쌍 (대표 CDS 고르기용)
       BEGIN OF ty_tabcds,
@@ -163,8 +156,9 @@ CLASS lcl_col_survey DEFINITION FINAL.
           mr_tab      TYPE tr_tab,
           mr_tcls     TYPE RANGE OF dd02l-tabclass,
           mr_comp     TYPE RANGE OF df14l-ps_posid,
-          mr_area     TYPE RANGE OF df14l-ps_posid,     " 업무 영역 → 컴포넌트 범위
-          mt_area     TYPE HASHED TABLE OF ty_area WITH UNIQUE KEY top,
+          mt_tech     TYPE STANDARD TABLE OF df14l-ps_posid WITH EMPTY KEY,   " 뺄 기술 영역 (최상위)
+          mr_biz      TYPE RANGE OF df14l-ps_posid,     " 업무 모듈 = 기술 영역을 뺀 컴포넌트 ('전체'면 빈 범위)
+          mr_cust     TYPE tr_tab,                      " Z·Y 테이블 (무조건 포함)
           mv_only     TYPE abap_bool,
           " 테이블 목록
           mt_tab      TYPE STANDARD TABLE OF ty_tab WITH EMPTY KEY,
@@ -192,9 +186,6 @@ CLASS lcl_col_survey DEFINITION FINAL.
         RETURNING VALUE(rv_ok) TYPE abap_bool,
       build_cds_map,
       pick_cds,
-      area_of
-        IMPORTING iv_comp        TYPE df14l-ps_posid
-        RETURNING VALUE(rv_area) TYPE ty_area-area,
       parse_cds
         IMPORTING iv_ddlname TYPE ddlname
                   iv_source  TYPE string,
@@ -244,25 +235,15 @@ CLASS lcl_col_survey IMPLEMENTATION.
 
   METHOD constructor.
 
-    " 업무 영역 표: 애플리케이션 컴포넌트 첫 마디 → FCM / SCM (회사 기준이 다르면 여기만 고치면 됨)
-    "   예: CO-OM(CSKS) → CO → FCM,  LO-MD-PL(T001W) → LO → SCM
-    mt_area = VALUE #( ( top = 'FI'  area = 'FCM' )      " 재무회계 (FI-GL, FI-AR, FI-AP, FI-AA …)
-                       ( top = 'CO'  area = 'FCM' )      " 관리회계 (CO-OM, CO-PC, CO-PA …)
-                       ( top = 'FIN' area = 'FCM' )      " S/4 재무 (FIN-…)
-                       ( top = 'TR'  area = 'FCM' )      " 자금 (TR-CM …)
-                       ( top = 'MM'  area = 'SCM' )      " 구매·재고
-                       ( top = 'LO'  area = 'SCM' )      " 물류 공통 (LO-MD 마스터 등)
-                       ( top = 'LE'  area = 'SCM' )      " 물류 실행 (출하·운송)
-                       ( top = 'WM'  area = 'SCM' )      " 창고
-                       ( top = 'SCM' area = 'SCM' )      " S/4 EWM 등 (SCM-EWM …)
-                       ( top = 'PP'  area = 'SCM' )      " 생산
-                       ( top = 'QM'  area = 'SCM' )      " 품질
-                       ( top = 'PM'  area = 'SCM' )      " 설비
-                       ( top = 'SD'  area = 'SCM' ) ).   " 영업·판매
+    " 업무 모듈에서 뺄 기술 영역 (애플리케이션 컴포넌트 첫 마디). 이 아래 하위 전부 빠짐
+    "   나머지 컴포넌트(FI, CO, FIN, SD, MM, PP, PM, QM, WM, LE, LO, PS, PA·PY·PT(HR), CA, AP, IS-… 등)는 모두 포함
+    mt_tech = VALUE #( ( 'BC' )      " 베이시스·ABAP 기술 (딕셔너리, 워크플로, 게이트웨이 …)
+                       ( 'SV' )      " SAP 서비스·솔루션 매니저
+                       ( 'XX' )      " 지정 안 됨·컨설팅 등
+                       ( 'BW' ) ).   " BW 분석 엔진
 
     " 칸 제목 (ALV 제목, 엑셀·CSV 헤더). 순서 = 파일 칸 순서
-    mt_cols = VALUE #( ( name = 'AREA'       text = `업무 영역` )
-                       ( name = 'APPL_COMP'  text = `애플리케이션 컴포넌트` )
+    mt_cols = VALUE #( ( name = 'APPL_COMP'  text = `애플리케이션 컴포넌트` )
                        ( name = 'DEVCLASS'   text = `패키지` )
                        ( name = 'TABNAME'    text = `테이블` )
                        ( name = 'TABTEXT'    text = `테이블 설명` )
@@ -292,7 +273,7 @@ CLASS lcl_col_survey IMPLEMENTATION.
 
     " 테이블 조건 없이 전체 → 한 번 확인 (건수만 확인·백그라운드는 묻지 않음)
     IF s_tab[] IS INITIAL AND s_comp[] IS INITIAL AND r_any = abap_true
-       AND r_cnt = abap_false AND sy-batch = abap_false.
+       AND r_cnt = abap_false AND sy-batch = abap_false.        " '전체'로 조건 없이 받을 때만
       IF confirm_all( ) = abap_false.
         MESSAGE '취소했습니다.' TYPE 'S'.
         RETURN.
@@ -741,18 +722,18 @@ CLASS lcl_col_survey IMPLEMENTATION.
     " 테이블: 입력한 테이블. 비우면 전체
     mr_tab = s_tab[].
 
-    " 업무 영역: 표의 최상위 모듈과 그 아래 (FI → FI, FI-*). '전체'면 조건 없음
-    CLEAR mr_area.
-    IF r_any = abap_false.
-      LOOP AT mt_area INTO DATA(ls_area).
-        IF ( r_fcm = abap_true AND ls_area-area <> 'FCM' )
-        OR ( r_scm = abap_true AND ls_area-area <> 'SCM' ).
-          CONTINUE.
-        ENDIF.
-        APPEND VALUE #( sign = 'I' option = 'EQ' low = ls_area-top ) TO mr_area.
-        APPEND VALUE #( sign = 'I' option = 'CP' low = |{ ls_area-top }-*| ) TO mr_area.
+    " 업무 모듈: 기술 영역(BC, BC-* …)만 뺀 컴포넌트 전부. 제외(E)만 있는 범위라 컴포넌트가 없는 테이블도 빠짐
+    "   '전체'면 빈 범위 → 조건 없음
+    CLEAR mr_biz.
+    IF r_biz = abap_true.
+      LOOP AT mt_tech INTO DATA(lv_tech).
+        APPEND VALUE #( sign = 'E' option = 'EQ' low = lv_tech ) TO mr_biz.
+        APPEND VALUE #( sign = 'E' option = 'CP' low = |{ lv_tech }-*| ) TO mr_biz.
       ENDLOOP.
     ENDIF.
+
+    " Z·Y 테이블: 컴포넌트·범위와 상관없이 무조건 포함 (테이블 조건을 넣었으면 그 안에서만)
+    mr_cust = VALUE #( sign = 'I' option = 'CP' ( low = 'Z*' ) ( low = 'Y*' ) ).
 
     " 애플리케이션 컴포넌트 (더 좁힐 때): FI 를 넣으면 FI 와 그 아래(FI-*)까지
     CLEAR mr_comp.
@@ -791,8 +772,9 @@ CLASS lcl_col_survey IMPLEMENTATION.
         AND f~as4vers   =  '0000'
         AND f~fieldname NOT LIKE '.%'
         AND h~tabclass  IN @mr_tcls
-        AND c~ps_posid  IN @mr_area                              " 업무 영역 ('전체'면 조건 없음)
-        AND c~ps_posid  IN @mr_comp                              " 비우면 조건 없음
+        AND (    ( c~ps_posid IN @mr_biz                         " 업무 모듈 ('전체'면 조건 없음)
+                   AND c~ps_posid IN @mr_comp )                  " 컴포넌트 조건 (비우면 없음)
+              OR f~tabname IN @mr_cust )                         " Z·Y 테이블은 무조건
         AND ( o~devclass NOT LIKE '$%' OR o~devclass IS NULL )   " $ 패키지(로컬 오브젝트) 제외
       INTO @DATA(ls_cnt).
 
@@ -819,15 +801,6 @@ CLASS lcl_col_survey IMPLEMENTATION.
 
     mv_base = |{ lv_file }_{ sy-datlo }_{ sy-timlo }|.
     mv_ext  = COND #( WHEN p_csv = abap_true THEN `csv` ELSE `xlsx` ).
-
-  ENDMETHOD.
-
-
-  METHOD area_of.
-
-    " 애플리케이션 컴포넌트 첫 마디로 업무 영역 (CO-OM → CO → FCM). 표에 없으면 빈칸
-    SPLIT iv_comp AT '-' INTO DATA(lv_top) DATA(lv_rest) ##NEEDED.
-    rv_area = VALUE #( mt_area[ top = lv_top ]-area OPTIONAL ).
 
   ENDMETHOD.
 
@@ -864,17 +837,14 @@ CLASS lcl_col_survey IMPLEMENTATION.
         AND h~as4local =  'A'
         AND h~as4vers  =  '0000'
         AND h~tabclass IN @mr_tcls
-        AND c~ps_posid IN @mr_area                                " 업무 영역 ('전체'면 조건 없음)
-        AND c~ps_posid IN @mr_comp                                " 비우면 조건 없음
+        AND (    ( c~ps_posid IN @mr_biz                          " 업무 모듈 ('전체'면 조건 없음)
+                   AND c~ps_posid IN @mr_comp )                   " 컴포넌트 조건 (비우면 없음)
+              OR h~tabname IN @mr_cust )                          " Z·Y 테이블은 무조건
         AND ( o~devclass NOT LIKE '$%' OR o~devclass IS NULL )    " $ 패키지(로컬 오브젝트) 제외
       ORDER BY h~tabname
       INTO CORRESPONDING FIELDS OF TABLE @mt_tab.
 
     DELETE ADJACENT DUPLICATES FROM mt_tab COMPARING tabname.
-
-    LOOP AT mt_tab ASSIGNING FIELD-SYMBOL(<ls_tab>).
-      <ls_tab>-area = area_of( <ls_tab>-appl_comp ).
-    ENDLOOP.
     mt_tabinfo = mt_tab.
 
   ENDMETHOD.
@@ -967,8 +937,7 @@ CLASS lcl_col_survey IMPLEMENTATION.
         mv_tab_cds = VALUE #( mt_pick[ base_tab = ls_raw-tabname ]-cds_name OPTIONAL ).
       ENDIF.
 
-      DATA(ls_out) = VALUE ty_out( area       = ms_tab-area
-                                   appl_comp  = ms_tab-appl_comp
+      DATA(ls_out) = VALUE ty_out( appl_comp  = ms_tab-appl_comp
                                    devclass   = ms_tab-devclass
                                    tabname    = ls_raw-tabname
                                    tabtext    = ms_tab-tabtext
@@ -1161,7 +1130,7 @@ ENDCLASS.
 *----------------------------------------------------------------------*
 INITIALIZATION.
 *----------------------------------------------------------------------*
-  t_b1 = '조회 조건 (기본: 업무 영역 FCM + SCM)'.
+  t_b1 = '조회 조건 (기본: 업무 모듈 전부 + Z·Y 테이블)'.
   t_b2 = 'CDS 매핑 (사용처 — 비우면 안 함)'.
 
   " CDS 사용처 범위 기본값: 고객 CDS
@@ -1174,10 +1143,8 @@ INITIALIZATION.
   t_b3 = '출력'.
 
   " 선택 텍스트 (텍스트 요소를 안 만들어도 보이게)
-  %_r_both_%_app_%-text  = 'FCM + SCM'.
-  %_r_fcm_%_app_%-text   = 'FCM 만 (FI, CO, FIN, TR)'.
-  %_r_scm_%_app_%-text   = 'SCM 만 (MM, LO, SD, PP …)'.
-  %_r_any_%_app_%-text   = '전체 (업무 영역 상관없이)'.
+  %_r_biz_%_app_%-text   = '업무 모듈 전부 + Z·Y 테이블'.
+  %_r_any_%_app_%-text   = '전체 (기술 영역 포함)'.
   %_s_tab_%_app_%-text   = '테이블'.
   %_s_comp_%_app_%-text  = '애플리케이션 컴포넌트'.
   %_s_tcls_%_app_%-text  = '테이블 유형'.

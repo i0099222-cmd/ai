@@ -17,6 +17,8 @@
 *&      - 기술 영역(BC 베이시스, SV, XX, BW)만 뺀다 → constructor 의 mt_tech 표
 *&      - Z·Y 테이블은 컴포넌트가 없어도 무조건 넣는다 ($ 패키지 로컬 오브젝트만 뺌)
 *&      - 컴포넌트가 없는 표준 테이블은 어느 모듈에도 안 속해서 빠짐
+*&      - '데이터 있는 테이블만'(기본 켬): 데이터가 한 건도 없는 표준 테이블은 뺀다 (안 쓰는 모듈·애드온)
+*&        지금 클라이언트 기준이라 데이터가 있는 시스템(품질·운영)에서 돌릴 것. Z·Y 테이블은 비어 있어도 남김
 *&    애플리케이션 컴포넌트 조건에 FI 처럼 넣으면 FI 와 FI-* 까지 (더 좁힐 때)
 *&  · CDS 기준 : 사용처 — 테이블을 직접 읽는 CDS 를 CDS 사용처 인덱스(DDLS_RIS_INDEX)로 찾고
 *&              CDS 소스(DDDDLSRC)의 요소 목록에서 '[별칭.]필드 [as 이름]' 을 읽어 필드 짝을 만든다
@@ -91,7 +93,8 @@ SELECTION-SCREEN BEGIN OF BLOCK b1 WITH FRAME TITLE t_b1.
   SELECT-OPTIONS: s_tab  FOR gv_tabname,
                   s_comp FOR gv_posid NO INTERVALS,                  " 애플리케이션 컴포넌트로 더 좁힐 때 (예: FI, CO-OM)
                   s_tcls FOR gv_tabclass NO INTERVALS DEFAULT 'TRANSP'.
-  PARAMETERS      p_langu TYPE sy-langu DEFAULT sy-langu.
+  PARAMETERS: p_data  AS CHECKBOX DEFAULT 'X',                       " 데이터가 있는 테이블만 (Z·Y 는 항상)
+              p_langu TYPE sy-langu DEFAULT sy-langu.
 SELECTION-SCREEN END OF BLOCK b1.
 
 SELECTION-SCREEN BEGIN OF BLOCK b2 WITH FRAME TITLE t_b2.
@@ -196,6 +199,7 @@ CLASS lcl_col_survey DEFINITION FINAL.
       count_only,
       set_file_base,
       select_tables,
+      keep_data_tables,
       process_tables
         RETURNING VALUE(rv_ok) TYPE abap_bool,
       select_fields
@@ -716,40 +720,36 @@ CLASS lcl_col_survey IMPLEMENTATION.
 
   METHOD count_only.
 
-    progress( '건수 확인 중…' ).
+    DATA lr_batch TYPE tr_tab.
+    DATA lv_fld   TYPE i.
 
-    SELECT FROM dd03l AS f
-             INNER JOIN dd02l AS h
-               ON  h~tabname  = f~tabname
-               AND h~as4local = 'A'
-               AND h~as4vers  = '0000'
-             LEFT OUTER JOIN tadir AS o
-               ON  o~pgmid    = 'R3TR'
-               AND o~object   = 'TABL'
-               AND o~obj_name = f~tabname
-             LEFT OUTER JOIN tdevc AS p                 " 패키지 → 애플리케이션 컴포넌트
-               ON  p~devclass = o~devclass
-             LEFT OUTER JOIN df14l AS c
-               ON  c~fctr_id  = p~component
-               AND c~as4local = 'A'
-      FIELDS COUNT( DISTINCT f~tabname ) AS cnt_tab,
-             COUNT( * )                  AS cnt_fld
-      WHERE f~tabname   IN @mr_tab
-        AND f~as4local  =  'A'
-        AND f~as4vers   =  '0000'
-        AND f~fieldname NOT LIKE '.%'
-        AND h~tabclass  IN @mr_tcls
-        AND (    ( c~ps_posid IN @mr_biz                         " 업무 모듈 (기술 영역 제외)
-                   AND c~ps_posid IN @mr_comp )                  " 컴포넌트 조건 (비우면 없음)
-              OR f~tabname IN @mr_cust )                         " Z·Y 테이블은 무조건
-        AND ( o~devclass NOT LIKE '$%' OR o~devclass IS NULL )   " $ 패키지(로컬 오브젝트) 제외
-      INTO @DATA(ls_cnt).
+    " 테이블 목록은 실제 조회와 같은 조건으로 (업무 모듈 + Z·Y, 데이터 있는 테이블만 …)
+    select_tables( ).
+    DATA(lv_tabs) = lines( mt_tab ).
+
+    " 필드 수: 테이블 500개씩 센다
+    progress( '필드 수 세는 중…' ).
+    LOOP AT mt_tab INTO DATA(ls_tab).
+      DATA(lv_idx) = sy-tabix.
+      APPEND VALUE #( sign = 'I' option = 'EQ' low = ls_tab-tabname ) TO lr_batch.
+      IF lines( lr_batch ) < c_batch AND lv_idx < lv_tabs.
+        CONTINUE.
+      ENDIF.
+      SELECT COUNT( * ) FROM dd03l
+        WHERE tabname   IN @lr_batch
+          AND as4local  =  'A'
+          AND as4vers   =  '0000'
+          AND fieldname NOT LIKE '.%'
+        INTO @DATA(lv_cnt).
+      lv_fld = lv_fld + lv_cnt.
+      CLEAR lr_batch.
+    ENDLOOP.
 
     DATA(lv_chunk) = COND i( WHEN p_chunk > 0 THEN p_chunk ELSE 100000 ).
-    DATA(lv_files) = ( ls_cnt-cnt_fld + lv_chunk - 1 ) DIV lv_chunk.
+    DATA(lv_files) = ( lv_fld + lv_chunk - 1 ) DIV lv_chunk.
 
-    DATA(lv_msg) = |테이블 { ls_cnt-cnt_tab NUMBER = USER }개, 필드 { ls_cnt-cnt_fld NUMBER = USER }건 | &&
-                   |→ { lv_chunk NUMBER = USER }건씩 나누면 파일 약 { lv_files }개|.
+    DATA(lv_msg) = |테이블 { lv_tabs NUMBER = USER }개, 필드 { lv_fld NUMBER = USER }건 | &&
+                   |→ { lv_chunk NUMBER = USER }건씩 나누면 파일 약 { lv_files }개 (CDS 전부면 더 많아짐)|.
     MESSAGE lv_msg TYPE 'I'.
 
   ENDMETHOD.
@@ -812,7 +812,45 @@ CLASS lcl_col_survey IMPLEMENTATION.
       INTO CORRESPONDING FIELDS OF TABLE @mt_tab.
 
     DELETE ADJACENT DUPLICATES FROM mt_tab COMPARING tabname.
+
+    IF p_data = abap_true.
+      keep_data_tables( ).                              " 데이터가 없는 표준 테이블은 뺀다
+    ENDIF.
     mt_tabinfo = mt_tab.
+
+  ENDMETHOD.
+
+
+  METHOD keep_data_tables.
+
+    " 데이터가 한 건이라도 있는 테이블만 남긴다. 안 쓰는 모듈·애드온 테이블은 보통 비어 있다
+    "   지금 로그온한 클라이언트 기준 (클라이언트별 테이블). 개발처럼 데이터가 적은 시스템에서는 필요한 테이블도 빠질 수 있음
+    "   Z·Y 테이블은 비어 있어도 남긴다. 읽을 수 없는 테이블(DB 에 없음 등)은 뺀다
+    DATA(lv_tabs) = lines( mt_tab ).
+    DATA(lv_cnt)  = 0.
+
+    LOOP AT mt_tab INTO DATA(ls_tab).
+      DATA(lv_idx) = sy-tabix.
+      lv_cnt = lv_cnt + 1.
+      IF lv_cnt MOD 1000 = 0.
+        DATA(lv_text) = |데이터 있는 테이블 확인 중… { lv_cnt NUMBER = USER } / { lv_tabs NUMBER = USER }|.
+        progress( lv_text ).
+      ENDIF.
+
+      IF ls_tab-tabname CP 'Z*' OR ls_tab-tabname CP 'Y*'.
+        CONTINUE.
+      ENDIF.
+
+      TRY.
+          " 한 건만 본다. 버퍼 테이블을 버퍼에 올리지 않게 BYPASSING BUFFER
+          SELECT SINGLE @abap_true FROM (ls_tab-tabname) INTO @DATA(lv_has) BYPASSING BUFFER ##NEEDED.
+          IF sy-subrc <> 0.
+            DELETE mt_tab INDEX lv_idx.
+          ENDIF.
+        CATCH cx_sy_dynamic_osql_error cx_sy_open_sql_db.
+          DELETE mt_tab INDEX lv_idx.
+      ENDTRY.
+    ENDLOOP.
 
   ENDMETHOD.
 
@@ -1102,6 +1140,7 @@ INITIALIZATION.
   %_s_tab_%_app_%-text   = '테이블'.
   %_s_comp_%_app_%-text  = '애플리케이션 컴포넌트'.
   %_s_tcls_%_app_%-text  = '테이블 유형'.
+  %_p_data_%_app_%-text  = '데이터 있는 테이블만'.
   %_p_langu_%_app_%-text = '설명 언어'.
   %_s_cds_%_app_%-text   = 'CDS 이름 범위'.
   %_r_one_%_app_%-text   = '테이블당 대표 CDS 1개'.

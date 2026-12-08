@@ -23,10 +23,11 @@
 *&  · CDS 기준 : 사용처 — 테이블을 직접 읽는 CDS 를 CDS 사용처 인덱스(DDLS_RIS_INDEX)로 찾고
 *&              CDS 소스(DDDDLSRC)의 요소 목록에서 '[별칭.]필드 [as 이름]' 을 읽어 필드 짝을 만든다
 *&              (뷰 엔티티·DDIC 기반 둘 다. 타입만 바꾼 cast( 필드 as 타입 ) 은 넣고, case·함수·연산 같은 식은 빠짐)
-*&              클라우드용 이름을 보려는 것이라 CDS 는 두 가지만 쓴다
+*&              대표 CDS 1개(기본)는 클라우드용 이름을 보려는 것이라 CDS 를 두 가지만 쓴다
 *&                - 표준 CDS: ABAP Cloud 용으로 릴리스된 것 (API 상태 ARS_W_API_STATE: C1, RELEASED, 클라우드 개발 사용)
 *&                - 우리 CDS: Z·Y
-*&                → VC_INTEGRATION_MARA 같은 릴리스 안 된 표준 CDS 는 클라우드에서 못 쓰니 빠짐
+*&                → VC_INTEGRATION_MARA, I_MATERIAL 같은 릴리스 안 된 표준 CDS 는 클라우드에서 못 쓰니 빠짐
+*&              CDS 전부는 이 필터 없이 테이블을 직접 읽는 CDS 를 모두 보여 준다
 *&              기본은 테이블당 대표 CDS 1개 (테이블 : CDS = 1 : 1, 필드 한 줄). '전부'를 고르면 CDS 수만큼 줄이 나뉨
 *&              대표 CDS: SAP 가 정한 후속 CDS(예: BKPF → I_JOURNALENTRY) → 릴리스 표준 CDS → Z·Y CDS 순 (MARA → I_PRODUCT)
 *&              테이블 필드는 항상 전부 나오고, 매핑된 CDS 가 있는 필드만 CDS·CDS 필드 칸이 채워짐
@@ -380,7 +381,7 @@ CLASS lcl_col_survey IMPLEMENTATION.
     DATA lv_ddl   TYPE ddlname.
     DATA lt_full  TYPE SORTED TABLE OF ddls_ris_index-used_artifact_fullname WITH UNIQUE KEY table_line.
 
-    " CDS 이름 범위: 넣으면 그 CDS 만, 비우면 전부 (아래 3) 에서 릴리스된 표준 CDS + Z·Y CDS 만 남김)
+    " CDS 이름 범위: 넣으면 그 CDS 만, 비우면 전부 (대표 CDS 1개면 아래 3) 에서 릴리스된 표준 CDS + Z·Y CDS 만 남김)
     lr_cds = s_cds[].
 
     " 이번에 내려받는 테이블의 사용처 이름 '\TY:테이블'
@@ -416,10 +417,10 @@ CLASS lcl_col_survey IMPLEMENTATION.
       ENDIF.
     ENDLOOP.
 
-    " 3) 클라우드에서 쓸 수 있는 CDS 만 남긴다
-    "    표준 CDS: ABAP Cloud 용으로 릴리스된 것만 (ADT 의 API 상태 탭이 읽는 ARS_W_API_STATE:
-    "              C1 계약, RELEASED, '클라우드 개발에서 사용' 켜짐). 예: I_PRODUCT 는 남고 VC_INTEGRATION_MARA 는 빠짐
-    "    우리 CDS(Z·Y): 그대로 남김
+    " 3) 릴리스된 표준 CDS 확인 (ADT 의 API 상태 탭이 읽는 ARS_W_API_STATE:
+    "    C1 계약, RELEASED, '클라우드 개발에서 사용' 켜짐). 예: I_PRODUCT 는 릴리스, VC_INTEGRATION_MARA·I_MATERIAL 은 아님
+    "    대표 CDS 1개: 클라우드에서 쓸 수 있는 CDS(릴리스된 표준 CDS + Z·Y CDS)만 남긴다
+    "    CDS 전부   : 걸러내지 않고 모두 남긴다 (릴리스 수는 결과 목록에 표시)
     progress( '릴리스된 CDS 확인 중…' ).
     LOOP AT lt_ddl INTO lv_ddl.
       IF lv_ddl NP 'Z*' AND lv_ddl NP 'Y*'.
@@ -447,12 +448,14 @@ CLASS lcl_col_survey IMPLEMENTATION.
       ENDLOOP.
       CLEAR lr_batch.
     ENDLOOP.
-    LOOP AT lt_ddl INTO lv_ddl.
-      IF lv_ddl CP 'Z*' OR lv_ddl CP 'Y*' OR line_exists( mt_rel[ table_line = lv_ddl ] ).
-        INSERT lv_ddl INTO TABLE lt_keep.
-      ENDIF.
-    ENDLOOP.
-    lt_ddl = lt_keep.
+    IF mv_one = abap_true.
+      LOOP AT lt_ddl INTO lv_ddl.
+        IF lv_ddl CP 'Z*' OR lv_ddl CP 'Y*' OR line_exists( mt_rel[ table_line = lv_ddl ] ).
+          INSERT lv_ddl INTO TABLE lt_keep.
+        ENDIF.
+      ENDLOOP.
+      lt_ddl = lt_keep.
+    ENDIF.
     mv_cds_cnt = lines( lt_ddl ).
 
     " 4) CDS 소스를 200개씩 읽어서 필드 짝 (테이블 필드 → CDS 요소)
@@ -1295,7 +1298,7 @@ ENDCLASS.
 INITIALIZATION.
 *----------------------------------------------------------------------*
   t_b1 = '조회 조건 (업무 모듈 전부 + Z·Y 테이블 안에서)'.
-  t_b2 = 'CDS 매핑 (릴리스된 표준 CDS + Z·Y CDS. 이름 범위를 비우면 전부)'.
+  t_b2 = 'CDS 매핑 (대표 1개: 릴리스 CDS + Z·Y CDS / 전부: 모든 CDS)'.
   t_b3 = '출력'.
 
   " 선택 텍스트 (텍스트 요소를 안 만들어도 보이게)
@@ -1304,7 +1307,7 @@ INITIALIZATION.
   %_s_tcls_%_app_%-text  = '테이블 유형'.
   %_p_langu_%_app_%-text = '설명 언어'.
   %_s_cds_%_app_%-text   = 'CDS 이름 범위'.
-  %_r_one_%_app_%-text   = '테이블당 대표 CDS 1개'.
+  %_r_one_%_app_%-text   = '대표 CDS 1개 (클라우드용)'.
   %_r_all_%_app_%-text   = 'CDS 전부 (CDS 수만큼 줄 나눔)'.
   %_r_pc_%_app_%-text    = 'PC 파일로 저장'.
   %_r_alv_%_app_%-text   = '화면(ALV) 표시'.

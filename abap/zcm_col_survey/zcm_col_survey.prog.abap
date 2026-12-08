@@ -13,11 +13,12 @@
 *&  · 패키지   : TADIR. $ 패키지(로컬 오브젝트) 테이블은 뺀다
 *&  · 애플리케이션 컴포넌트: 패키지 → TDEVC-COMPONENT → DF14L-PS_POSID (예: CSKS → CO-OM, T001W → LO-MD-PL)
 *&  · 조회 범위: 업무 모듈 전부 + Z·Y 테이블 (선택 없이 항상)
-*&      - 애플리케이션 컴포넌트가 있는 테이블은 모두 (FI-GL, FI-AP, FI-AA, SD-SLS, PM, WM, PA·PY(HR) … 하위 전부)
-*&      - 기술 영역(BC 베이시스, SV, XX, BW)만 뺀다 → constructor 의 mt_tech 표
-*&      - Z·Y 테이블은 컴포넌트가 없어도 무조건 넣는다 ($ 패키지 로컬 오브젝트만 뺌)
+*&      - 업무 모듈 = constructor 의 mt_mod 표 (FI, CO, SD, MM, PP, PM, QM, LE, LO, PA·PY·PT(HR) …)
+*&        표의 코드와 그 아래 하위 컴포넌트가 전부 들어감 (FI → FI-GL, FI-AP, FI-AR, FI-AA, FI-TX …)
+*&      - 표에 없는 컴포넌트는 빠짐 (BC 기술, BNS… 같은 애드온, IS-* 업종 …). 필요한 모듈은 표에 한 줄 추가
+*&      - Z·Y 테이블은 컴포넌트와 상관없이 무조건 넣는다 ($ 패키지 로컬 오브젝트만 뺌)
 *&      - 컴포넌트가 없는 표준 테이블은 어느 모듈에도 안 속해서 빠짐
-*&  · 건수만 확인: 소프트웨어 컴포넌트(TDEVC-DLVUNIT)별 테이블·필드 수도 보여 준다 (애드온을 뺄지 정할 때)
+*&  · 건수만 확인: 업무 모듈(mt_mod 항목)별 테이블·필드 수도 보여 준다 (모듈을 넣고 뺄지 정할 때)
 *&    애플리케이션 컴포넌트 조건에 FI 처럼 넣으면 FI 와 FI-* 까지 (더 좁힐 때)
 *&  · CDS 기준 : 사용처 — 테이블을 직접 읽는 CDS 를 CDS 사용처 인덱스(DDLS_RIS_INDEX)로 찾고
 *&              CDS 소스(DDDDLSRC)의 요소 목록에서 '[별칭.]필드 [as 이름]' 을 읽어 필드 짝을 만든다
@@ -133,8 +134,13 @@ CLASS lcl_col_survey DEFINITION FINAL.
         tabtext   TYPE dd02t-ddtext,
         devclass  TYPE tadir-devclass,
         appl_comp TYPE df14l-ps_posid,
-        swc       TYPE tdevc-dlvunit,               " 소프트웨어 컴포넌트 (건수만 확인에서 집계)
       END OF ty_tab,
+
+      " 업무 모듈 한 줄 (조회 범위 표). code 와 그 아래(code-*) 컴포넌트가 들어감
+      BEGIN OF ty_mod,
+        code TYPE df14l-ps_posid,
+        text TYPE string,
+      END OF ty_mod,
 
       " 테이블 ↔ CDS 한 쌍 (대표 CDS 고르기용)
       BEGIN OF ty_tabcds,
@@ -155,8 +161,8 @@ CLASS lcl_col_survey DEFINITION FINAL.
           mr_tab      TYPE tr_tab,
           mr_tcls     TYPE RANGE OF dd02l-tabclass,
           mr_comp     TYPE RANGE OF df14l-ps_posid,
-          mt_tech     TYPE STANDARD TABLE OF df14l-ps_posid WITH EMPTY KEY,   " 뺄 기술 영역 (최상위)
-          mr_biz      TYPE RANGE OF df14l-ps_posid,     " 업무 모듈 = 기술 영역을 뺀 컴포넌트
+          mt_mod      TYPE STANDARD TABLE OF ty_mod WITH EMPTY KEY,   " 업무 모듈 (조회 범위 표)
+          mr_biz      TYPE RANGE OF df14l-ps_posid,     " 업무 모듈 컴포넌트 (mt_mod 코드 + 하위)
           mr_cust     TYPE tr_tab,                      " Z·Y 테이블 (무조건 포함)
           " 테이블 목록
           mt_tab      TYPE STANDARD TABLE OF ty_tab WITH EMPTY KEY,
@@ -230,12 +236,39 @@ CLASS lcl_col_survey IMPLEMENTATION.
 
   METHOD constructor.
 
-    " 업무 모듈에서 뺄 기술 영역 (애플리케이션 컴포넌트 첫 마디). 이 아래 하위 전부 빠짐
-    "   나머지 컴포넌트(FI, CO, FIN, SD, MM, PP, PM, QM, WM, LE, LO, PS, PA·PY·PT(HR), CA, AP, IS-… 등)는 모두 포함
-    mt_tech = VALUE #( ( 'BC' )      " 베이시스·ABAP 기술 (딕셔너리, 워크플로, 게이트웨이 …)
-                       ( 'SV' )      " SAP 서비스·솔루션 매니저
-                       ( 'XX' )      " 지정 안 됨·컨설팅 등
-                       ( 'BW' ) ).   " BW 분석 엔진
+    " 업무 모듈 = 조회 범위 (애플리케이션 컴포넌트). 적은 코드와 그 아래(코드-*) 하위가 전부 들어감
+    "   예: FI → FI-GL, FI-AP, FI-AR, FI-AA, FI-TX …   SD → SD-SLS, SD-SHP, SD-BIL …   LO → LO-MD-MM(MARA), LO-MD-PL(T001W) …
+    "   여기 없는 컴포넌트는 빠짐: BC(기술), BNS…·AFW… 같은 애드온, IS-*(업종), CA(공통 기능), EHS 등
+    "   더 넣거나 뺄 모듈은 이 표에서 한 줄 추가·삭제 (하위만 넣으려면 'CA-CL' 처럼 하위 코드를 적음)
+    "   Z·Y 테이블은 이 표와 상관없이 무조건 들어감
+    mt_mod = VALUE #(
+      " 재무·관리회계
+      ( code = 'AC'        text = `회계 공통` )
+      ( code = 'FI'        text = `재무회계 (GL·AP·AR·AA·TX …)` )
+      ( code = 'FIN'       text = `S/4 재무 (FSCM·연결 …)` )
+      ( code = 'CO'        text = `관리회계` )
+      ( code = 'EC'        text = `기업 관리 (손익센터 …)` )
+      ( code = 'TR'        text = `자금` )
+      ( code = 'IM'        text = `투자 관리` )
+      ( code = 'PS'        text = `프로젝트` )
+      " 물류
+      ( code = 'SD'        text = `영업·출하·대금청구` )
+      ( code = 'MM'        text = `구매·재고` )
+      ( code = 'PP'        text = `생산` )
+      ( code = 'QM'        text = `품질` )
+      ( code = 'PM'        text = `설비 보전` )
+      ( code = 'CS'        text = `고객 서비스` )
+      ( code = 'LE'        text = `물류 실행 (출하·운송·WM)` )
+      ( code = 'WM'        text = `창고 관리` )
+      ( code = 'SCM'       text = `공급망 (EWM 등)` )
+      ( code = 'LO'        text = `물류 공통 (자재·플랜트·BP …)` )
+      ( code = 'AP-MD'     text = `비즈니스 파트너·제품 마스터` )
+      " 인사
+      ( code = 'PA'        text = `인사 관리` )
+      ( code = 'PY'        text = `급여` )
+      ( code = 'PT'        text = `근태` )
+      ( code = 'PE'        text = `교육` )
+      ( code = 'BC-BMT-OM' text = `조직 관리` ) ).
 
     " 칸 제목 (ALV 제목, 엑셀·CSV 헤더). 순서 = 파일 칸 순서
     mt_cols = VALUE #( ( name = 'APPL_COMP'  text = `애플리케이션 컴포넌트` )
@@ -694,11 +727,11 @@ CLASS lcl_col_survey IMPLEMENTATION.
     " 테이블: 입력한 테이블. 비우면 전체
     mr_tab = s_tab[].
 
-    " 업무 모듈: 기술 영역(BC, BC-* …)만 뺀 컴포넌트 전부. 제외(E)만 있는 범위라 컴포넌트가 없는 테이블도 빠짐
+    " 업무 모듈: mt_mod 의 코드와 그 아래(코드-*) 컴포넌트만. 표에 없는 컴포넌트·컴포넌트 없는 표준 테이블은 빠짐
     CLEAR mr_biz.
-    LOOP AT mt_tech INTO DATA(lv_tech).
-      APPEND VALUE #( sign = 'E' option = 'EQ' low = lv_tech ) TO mr_biz.
-      APPEND VALUE #( sign = 'E' option = 'CP' low = |{ lv_tech }-*| ) TO mr_biz.
+    LOOP AT mt_mod INTO DATA(ls_mod).
+      APPEND VALUE #( sign = 'I' option = 'EQ' low = ls_mod-code ) TO mr_biz.
+      APPEND VALUE #( sign = 'I' option = 'CP' low = |{ ls_mod-code }-*| ) TO mr_biz.
     ENDLOOP.
 
     " Z·Y 테이블: 컴포넌트·범위와 상관없이 무조건 포함 (테이블 조건을 넣었으면 그 안에서만)
@@ -718,31 +751,46 @@ CLASS lcl_col_survey IMPLEMENTATION.
 
   METHOD count_only.
 
-    TYPES: BEGIN OF ty_swc,
-             swc  TYPE tdevc-dlvunit,
+    TYPES: BEGIN OF ty_cnt,
+             code TYPE df14l-ps_posid,          " 업무 모듈 코드 (빈 값 = 모듈 밖 Z·Y 테이블)
              tabs TYPE i,
              flds TYPE i,
-           END OF ty_swc,
-           tt_swc TYPE STANDARD TABLE OF ty_swc WITH EMPTY KEY.
-    DATA lt_swc   TYPE HASHED TABLE OF ty_swc WITH UNIQUE KEY swc.
+           END OF ty_cnt,
+           tt_cnt TYPE STANDARD TABLE OF ty_cnt WITH EMPTY KEY,
+           BEGIN OF ty_tmod,
+             tabname TYPE dd02l-tabname,
+             code    TYPE df14l-ps_posid,
+           END OF ty_tmod.
+    DATA lt_mcnt  TYPE HASHED TABLE OF ty_cnt WITH UNIQUE KEY code.
+    DATA lt_tmod  TYPE HASHED TABLE OF ty_tmod WITH UNIQUE KEY tabname.
     DATA lr_batch TYPE tr_tab.
     DATA lv_fld   TYPE i.
-    DATA lv_swc   TYPE tdevc-dlvunit.
+    DATA lv_code  TYPE df14l-ps_posid.
+    DATA lv_pat   TYPE string.
 
     " 테이블 목록은 실제 조회와 같은 조건으로 (업무 모듈 + Z·Y …)
     select_tables( ).
     DATA(lv_tabs) = lines( mt_tab ).
 
-    " 소프트웨어 컴포넌트별 테이블 수
+    " 테이블마다 어느 업무 모듈(mt_mod 항목)에 드는지 → 모듈별 테이블 수
     LOOP AT mt_tab INTO DATA(ls_tab).
-      READ TABLE lt_swc ASSIGNING FIELD-SYMBOL(<ls_swc>) WITH TABLE KEY swc = ls_tab-swc.
+      CLEAR lv_code.
+      LOOP AT mt_mod INTO DATA(ls_mod).
+        lv_pat = |{ ls_mod-code }-*|.
+        IF ls_tab-appl_comp = ls_mod-code OR ls_tab-appl_comp CP lv_pat.
+          lv_code = ls_mod-code.
+          EXIT.
+        ENDIF.
+      ENDLOOP.
+      INSERT VALUE #( tabname = ls_tab-tabname code = lv_code ) INTO TABLE lt_tmod.
+      READ TABLE lt_mcnt ASSIGNING FIELD-SYMBOL(<ls_mcnt>) WITH TABLE KEY code = lv_code.
       IF sy-subrc <> 0.
-        INSERT VALUE #( swc = ls_tab-swc ) INTO TABLE lt_swc ASSIGNING <ls_swc>.
+        INSERT VALUE #( code = lv_code ) INTO TABLE lt_mcnt ASSIGNING <ls_mcnt>.
       ENDIF.
-      <ls_swc>-tabs = <ls_swc>-tabs + 1.
+      <ls_mcnt>-tabs = <ls_mcnt>-tabs + 1.
     ENDLOOP.
 
-    " 필드 수: 테이블 500개씩, 테이블별로 세서 소프트웨어 컴포넌트에 더한다
+    " 필드 수: 테이블 500개씩, 테이블별로 세서 업무 모듈에 더한다
     progress( '필드 수 세는 중…' ).
     LOOP AT mt_tab INTO ls_tab.
       DATA(lv_idx) = sy-tabix.
@@ -760,10 +808,10 @@ CLASS lcl_col_survey IMPLEMENTATION.
         INTO TABLE @DATA(lt_cnt).
       LOOP AT lt_cnt INTO DATA(ls_cnt).
         lv_fld = lv_fld + ls_cnt-cnt.
-        lv_swc = VALUE #( mt_tabinfo[ tabname = ls_cnt-tabname ]-swc OPTIONAL ).
-        READ TABLE lt_swc ASSIGNING <ls_swc> WITH TABLE KEY swc = lv_swc.
+        lv_code = VALUE #( lt_tmod[ tabname = ls_cnt-tabname ]-code OPTIONAL ).
+        READ TABLE lt_mcnt ASSIGNING <ls_mcnt> WITH TABLE KEY code = lv_code.
         IF sy-subrc = 0.
-          <ls_swc>-flds = <ls_swc>-flds + ls_cnt-cnt.
+          <ls_mcnt>-flds = <ls_mcnt>-flds + ls_cnt-cnt.
         ENDIF.
       ENDLOOP.
       CLEAR lr_batch.
@@ -776,16 +824,17 @@ CLASS lcl_col_survey IMPLEMENTATION.
                    |→ { lv_chunk NUMBER = USER }건씩 나누면 파일 약 { lv_files }개 (CDS 전부면 더 많아짐)|.
     MESSAGE lv_msg TYPE 'I'.
 
-    " 소프트웨어 컴포넌트별 (필드 많은 순). 애드온 등 뺄 것을 정할 때 본다
-    DATA(lt_list) = VALUE tt_swc( FOR ls_s IN lt_swc ( ls_s ) ).
+    " 업무 모듈별 (필드 많은 순). 모듈을 넣고 뺄지 정할 때 본다 (표: constructor 의 mt_mod)
+    DATA(lt_list) = VALUE tt_cnt( FOR ls_c IN lt_mcnt ( ls_c ) ).
     SORT lt_list BY flds DESCENDING.
     WRITE: / lv_msg.
     ULINE.
-    WRITE: / '소프트웨어 컴포넌트', 32 '테이블 수', 48 '필드 수'.
+    WRITE: / '업무 모듈', 14 '설명', 52 '테이블 수', 68 '필드 수'.
     ULINE.
     LOOP AT lt_list INTO DATA(ls_line).
-      DATA(lv_name) = COND string( WHEN ls_line-swc IS INITIAL THEN `(없음)` ELSE CONV string( ls_line-swc ) ).
-      WRITE: / lv_name, 30 ls_line-tabs, 46 ls_line-flds.
+      DATA(lv_text) = COND string( WHEN ls_line-code IS INITIAL THEN `모듈 밖 Z·Y 테이블`
+                                   ELSE VALUE string( mt_mod[ code = ls_line-code ]-text OPTIONAL ) ).
+      WRITE: / ls_line-code(12), 14 lv_text, 50 ls_line-tabs, 66 ls_line-flds.
     ENDLOOP.
 
   ENDMETHOD.
@@ -835,13 +884,12 @@ CLASS lcl_col_survey IMPLEMENTATION.
       FIELDS h~tabname,
              coalesce( ht~ddtext, hte~ddtext ) AS tabtext,
              o~devclass,
-             c~ps_posid AS appl_comp,
-             p~dlvunit  AS swc
+             c~ps_posid AS appl_comp
       WHERE h~tabname  IN @mr_tab
         AND h~as4local =  'A'
         AND h~as4vers  =  '0000'
         AND h~tabclass IN @mr_tcls
-        AND (    ( c~ps_posid IN @mr_biz                          " 업무 모듈 (기술 영역 제외)
+        AND (    ( c~ps_posid IN @mr_biz                          " 업무 모듈 (mt_mod 코드 + 하위)
                    AND c~ps_posid IN @mr_comp )                   " 컴포넌트 조건 (비우면 없음)
               OR h~tabname IN @mr_cust )                          " Z·Y 테이블은 무조건
         AND ( o~devclass NOT LIKE '$%' OR o~devclass IS NULL )    " $ 패키지(로컬 오브젝트) 제외

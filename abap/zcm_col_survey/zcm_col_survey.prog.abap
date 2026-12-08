@@ -20,8 +20,9 @@
 *&    애플리케이션 컴포넌트 조건에 FI 처럼 넣으면 FI 와 FI-* 까지 (더 좁힐 때)
 *&  · CDS 기준 : 사용처 — 테이블을 직접 읽는 CDS 를 CDS 사용처 인덱스(DDLS_RIS_INDEX)로 찾고
 *&              CDS 소스(DDDDLSRC)의 요소 목록에서 '[별칭.]필드 [as 이름]' 을 읽어 필드 짝을 만든다
-*&              (뷰 엔티티·DDIC 기반 둘 다. CDS 이름 범위를 넣었을 때만 (기본값 없음). 식(cast·case 등)으로 만든 요소는 빠짐)
+*&              (뷰 엔티티·DDIC 기반 둘 다. CDS 이름 범위를 비우면 모든 CDS(표준 + Z). 식(cast·case 등)으로 만든 요소는 빠짐)
 *&              기본은 테이블당 대표 CDS 1개 (테이블 : CDS = 1 : 1, 필드 한 줄). '전부'를 고르면 CDS 수만큼 줄이 나뉨
+*&              테이블 필드는 항상 전부 나오고, 매핑된 CDS 가 있는 필드만 CDS·CDS 필드 칸이 채워짐
 *&  · 읽기만 한다. 저장·등록 없음.
 *&---------------------------------------------------------------------*
 REPORT zcm_col_survey LINE-SIZE 255.
@@ -96,8 +97,7 @@ SELECTION-SCREEN END OF BLOCK b1.
 SELECTION-SCREEN BEGIN OF BLOCK b2 WITH FRAME TITLE t_b2.
   SELECT-OPTIONS s_cds FOR gv_ddlname NO INTERVALS.
   PARAMETERS: r_one  RADIOBUTTON GROUP cds DEFAULT 'X',     " 테이블당 대표 CDS 1개
-              r_all  RADIOBUTTON GROUP cds,                 " CDS 전부
-              p_only AS CHECKBOX.
+              r_all  RADIOBUTTON GROUP cds.                 " CDS 전부
 SELECTION-SCREEN END OF BLOCK b2.
 
 SELECTION-SCREEN BEGIN OF BLOCK b3 WITH FRAME TITLE t_b3.
@@ -156,7 +156,6 @@ CLASS lcl_col_survey DEFINITION FINAL.
           mt_tech     TYPE STANDARD TABLE OF df14l-ps_posid WITH EMPTY KEY,   " 뺄 기술 영역 (최상위)
           mr_biz      TYPE RANGE OF df14l-ps_posid,     " 업무 모듈 = 기술 영역을 뺀 컴포넌트
           mr_cust     TYPE tr_tab,                      " Z·Y 테이블 (무조건 포함)
-          mv_only     TYPE abap_bool,
           " 테이블 목록
           mt_tab      TYPE STANDARD TABLE OF ty_tab WITH EMPTY KEY,
           mt_tabinfo  TYPE HASHED TABLE OF ty_tab WITH UNIQUE KEY tabname,
@@ -175,8 +174,7 @@ CLASS lcl_col_survey DEFINITION FINAL.
           mv_cds_cnt  TYPE i,
           mv_one      TYPE abap_bool,                                      " 테이블당 대표 CDS 1개
           mt_main     TYPE SORTED TABLE OF ty_tabcds WITH UNIQUE KEY base_tab cds_name,
-          mt_pick     TYPE HASHED TABLE OF ty_tabcds WITH UNIQUE KEY base_tab,
-          mv_tab_cds  TYPE c LENGTH 40.                                    " 지금 테이블의 대표 CDS
+          mt_pick     TYPE HASHED TABLE OF ty_tabcds WITH UNIQUE KEY base_tab.
 
     METHODS:
       build_cds_map,
@@ -263,8 +261,7 @@ CLASS lcl_col_survey IMPLEMENTATION.
       RETURN.
     ENDIF.
 
-    mv_only = xsdbool( p_only = abap_true AND s_cds[] IS NOT INITIAL ).   " CDS 범위를 넣었을 때만 의미 있음
-    mv_one  = xsdbool( r_one  = abap_true AND s_cds[] IS NOT INITIAL ).
+    mv_one = r_one.                                     " 테이블당 대표 CDS 1개
 
     build_ranges( ).
 
@@ -332,22 +329,30 @@ CLASS lcl_col_survey IMPLEMENTATION.
     DATA lr_cds   TYPE RANGE OF ddlname.
     DATA lr_batch TYPE RANGE OF ddlname.
     DATA lt_ddl   TYPE SORTED TABLE OF ddlname WITH UNIQUE KEY table_line.
+    DATA lt_full  TYPE SORTED TABLE OF ddls_ris_index-used_artifact_fullname WITH UNIQUE KEY table_line.
 
-    CHECK s_cds[] IS NOT INITIAL.
+    " CDS 이름 범위: 넣으면 그 CDS 만, 비우면 모든 CDS (표준 + Z)
     lr_cds = s_cds[].
+
+    " 이번에 내려받는 테이블의 사용처 이름 '\TY:테이블'
+    LOOP AT mt_tab INTO DATA(ls_tab).
+      INSERT CONV #( `\TY:` && ls_tab-tabname ) INTO TABLE lt_full.
+    ENDLOOP.
+    CHECK lt_full IS NOT INITIAL.                        " 비어 있으면 FOR ALL ENTRIES 가 전체를 읽음
 
     progress( 'CDS 사용처 조회 중…' ).
 
     " 1) CDS 사용처 인덱스 (ADT·SE11 사용처 목록이 읽는 표준 테이블): CDS → 그 CDS 가 쓰는 오브젝트 '\TY:이름'
-    "    CDS 를 활성화할 때 SAP 가 채운다. $ 패키지(로컬) CDS 는 뺀다
+    "    CDS 를 활성화할 때 SAP 가 채운다. 이번 테이블을 쓰는 줄만 읽는다. $ 패키지(로컬) CDS 는 뺀다
     SELECT i~ddlsrc_name, i~used_artifact_fullname
       FROM ddls_ris_index AS i
         LEFT OUTER JOIN tadir AS o
           ON  o~pgmid    = 'R3TR'
           AND o~object   = 'DDLS'
           AND o~obj_name = i~ddlsrc_name
-      WHERE i~ddlsrc_name            IN @lr_cds
-        AND i~used_artifact_fullname LIKE '\TY:%'
+      FOR ALL ENTRIES IN @lt_full
+      WHERE i~used_artifact_fullname = @lt_full-table_line
+        AND i~ddlsrc_name            IN @lr_cds
         AND ( o~devclass NOT LIKE '$%' OR o~devclass IS NULL )
       INTO TABLE @DATA(lt_use).
 
@@ -896,7 +901,6 @@ CLASS lcl_col_survey IMPLEMENTATION.
         mv_prev_tab = ls_raw-tabname.
         CLEAR ms_tab.
         READ TABLE mt_tabinfo INTO ms_tab WITH TABLE KEY tabname = ls_raw-tabname.
-        mv_tab_cds = VALUE #( mt_pick[ base_tab = ls_raw-tabname ]-cds_name OPTIONAL ).
       ENDIF.
 
       DATA(ls_out) = VALUE ty_out( appl_comp  = ms_tab-appl_comp
@@ -912,21 +916,19 @@ CLASS lcl_col_survey IMPLEMENTATION.
                                    checktable = ls_raw-checktable
                                    fieldtext  = ls_raw-fieldtext ).
 
-      " 대표 CDS 1개: 필드 한 줄. CDS 이름은 그 테이블의 모든 줄에, CDS 필드는 그 CDS 에 쓰인 필드만
+      " 대표 CDS 1개: 필드 한 줄. 그 필드가 대표 CDS 에 쓰였으면 CDS·CDS 필드 칸을 채우고, 아니면 빈칸
       IF mv_one = abap_true.
-        ls_out-cds_name = mv_tab_cds.
         READ TABLE mt_map INTO DATA(ls_one) WITH KEY base_tab   = ls_raw-tabname
                                                      base_field = ls_raw-fieldname.
         IF sy-subrc = 0.
+          ls_out-cds_name  = ls_one-cds_name.
           ls_out-cds_field = ls_one-cds_field.
         ENDIF.
-        IF ls_out-cds_field IS NOT INITIAL OR mv_only = abap_false.
-          APPEND ls_out TO mt_buf.
-        ENDIF.
+        APPEND ls_out TO mt_buf.
         CONTINUE.
       ENDIF.
 
-      " CDS 전부: 매핑 수만큼 줄을 나눠서
+      " CDS 전부: 매핑 수만큼 줄을 나눠서 (매핑이 없으면 CDS 칸이 빈 한 줄)
       DATA(lv_found) = abap_false.
       LOOP AT mt_map INTO DATA(ls_map) WHERE base_tab   = ls_raw-tabname
                                          AND base_field = ls_raw-fieldname.
@@ -936,7 +938,7 @@ CLASS lcl_col_survey IMPLEMENTATION.
         lv_found = abap_true.
       ENDLOOP.
 
-      IF lv_found = abap_false AND mv_only = abap_false.
+      IF lv_found = abap_false.
         APPEND ls_out TO mt_buf.
       ENDIF.
 
@@ -1093,7 +1095,7 @@ ENDCLASS.
 INITIALIZATION.
 *----------------------------------------------------------------------*
   t_b1 = '조회 조건 (업무 모듈 전부 + Z·Y 테이블 안에서)'.
-  t_b2 = 'CDS 매핑 (사용처 — 비우면 안 함)'.
+  t_b2 = 'CDS 매핑 (사용처 — CDS 이름 범위를 비우면 모든 CDS)'.
   t_b3 = '출력'.
 
   " 선택 텍스트 (텍스트 요소를 안 만들어도 보이게)
@@ -1104,7 +1106,6 @@ INITIALIZATION.
   %_s_cds_%_app_%-text   = 'CDS 이름 범위'.
   %_r_one_%_app_%-text   = '테이블당 대표 CDS 1개'.
   %_r_all_%_app_%-text   = 'CDS 전부 (CDS 수만큼 줄 나눔)'.
-  %_p_only_%_app_%-text  = 'CDS 에 매핑된 필드만'.
   %_r_pc_%_app_%-text    = 'PC 파일로 저장'.
   %_r_alv_%_app_%-text   = '화면(ALV) 표시'.
   %_r_cnt_%_app_%-text   = '건수만 확인'.

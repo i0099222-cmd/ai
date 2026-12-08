@@ -36,6 +36,7 @@ SAP에 있는 테이블 필드 정의(딕셔너리)를 **업무 모듈 전부 + 
 - 화면(ALV) 표시는 30만 건까지
 - CDS 칸은 **사용처(where-used)로 자동** 채움: 테이블을 직접 읽는 CDS를 찾아 필드 짝을 붙임 (예: `ZTCM00010` → `ZCM_I_TEST01`)
   - 테이블 필드는 항상 전부 나오고, 매핑되는 CDS가 있는 필드만 CDS 칸에 값이 들어감
-  - **CDS 이름 범위를 비우면 모든 CDS (표준 + Z)**. 우리 CDS만이면 `Z*`, `Y*`. 모든 CDS는 느림
+  - CDS는 **클라우드용으로 릴리스된 표준 CDS + 우리 Z·Y CDS**만 씀 (예: `MARA-MATNR` → `I_Product-Product`). 릴리스 안 된 표준 CDS(예: `VC_INTEGRATION_MARA`)는 빠짐
   - 기본은 **테이블당 대표 CDS 1개** (테이블 : CDS = 1 : 1, 필드 한 줄). "CDS 전부"를 고르면 CDS 수만큼 줄이 나뉨
-  - `cast`·`case` 같은 식으로 만든 요소, CDS 위의 CDS(2단계 이상)는 안 나옴
+  - 대표 CDS 순서: SAP 후속 CDS(예: `BKPF` → `I_JOURNALENTRY`) → 릴리스된 표준 CDS → Z·Y CDS
+  - 타입만 바꾼 `cast( 필드 as 타입 ) as 이름`은 짝을 찾음. `case`·함수 같은 식, CDS 위의 CDS(2단계 이상)는 안 나옴

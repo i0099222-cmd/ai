@@ -22,8 +22,13 @@
 *&    애플리케이션 컴포넌트 조건에 FI 처럼 넣으면 FI 와 FI-* 까지 (더 좁힐 때)
 *&  · CDS 기준 : 사용처 — 테이블을 직접 읽는 CDS 를 CDS 사용처 인덱스(DDLS_RIS_INDEX)로 찾고
 *&              CDS 소스(DDDDLSRC)의 요소 목록에서 '[별칭.]필드 [as 이름]' 을 읽어 필드 짝을 만든다
-*&              (뷰 엔티티·DDIC 기반 둘 다. CDS 이름 범위를 비우면 모든 CDS(표준 + Z). 식(cast·case 등)으로 만든 요소는 빠짐)
+*&              (뷰 엔티티·DDIC 기반 둘 다. 타입만 바꾼 cast( 필드 as 타입 ) 은 넣고, case·함수·연산 같은 식은 빠짐)
+*&              클라우드용 이름을 보려는 것이라 CDS 는 두 가지만 쓴다
+*&                - 표준 CDS: ABAP Cloud 용으로 릴리스된 것 (API 상태 ARS_W_API_STATE: C1, RELEASED, 클라우드 개발 사용)
+*&                - 우리 CDS: Z·Y
+*&                → VC_INTEGRATION_MARA 같은 릴리스 안 된 표준 CDS 는 클라우드에서 못 쓰니 빠짐
 *&              기본은 테이블당 대표 CDS 1개 (테이블 : CDS = 1 : 1, 필드 한 줄). '전부'를 고르면 CDS 수만큼 줄이 나뉨
+*&              대표 CDS: SAP 가 정한 후속 CDS(예: BKPF → I_JOURNALENTRY) → 릴리스 표준 CDS → Z·Y CDS 순 (MARA → I_PRODUCT)
 *&              테이블 필드는 항상 전부 나오고, 매핑된 CDS 가 있는 필드만 CDS·CDS 필드 칸이 채워짐
 *&  · 읽기만 한다. 저장·등록 없음.
 *&---------------------------------------------------------------------*
@@ -148,6 +153,7 @@ CLASS lcl_col_survey DEFINITION FINAL.
         cds_name TYPE c LENGTH 40,
         is_main  TYPE abap_bool,          " 이 테이블을 'select from' 으로 읽음 (join 으로만 붙인 게 아님)
         fields   TYPE i,                  " 이 테이블 필드를 쓴 수
+        rank     TYPE i,                  " 3 = SAP 후속 CDS, 2 = 릴리스된 표준 CDS, 1 = Z·Y CDS
       END OF ty_tabcds,
 
       " 출력 칸 (ALV 제목·엑셀/CSV 헤더 공용)
@@ -182,10 +188,13 @@ CLASS lcl_col_survey DEFINITION FINAL.
           mv_cds_cnt  TYPE i,
           mv_one      TYPE abap_bool,                                      " 테이블당 대표 CDS 1개
           mt_main     TYPE SORTED TABLE OF ty_tabcds WITH UNIQUE KEY base_tab cds_name,
+          mt_rel      TYPE HASHED TABLE OF ddlname WITH UNIQUE KEY table_line,          " 클라우드용으로 릴리스된 표준 CDS (대문자)
+          mt_succ     TYPE HASHED TABLE OF ty_tabcds WITH UNIQUE KEY base_tab cds_name, " 테이블의 SAP 후속 CDS (대문자)
           mt_pick     TYPE HASHED TABLE OF ty_tabcds WITH UNIQUE KEY base_tab.
 
     METHODS:
       build_cds_map,
+      read_successors,
       pick_cds,
       parse_cds
         IMPORTING iv_ddlname TYPE ddlname
@@ -346,8 +355,10 @@ CLASS lcl_col_survey IMPLEMENTATION.
       DATA(lv_head) = |파일 { mv_part }개, 총 { mv_total NUMBER = USER }건|.
       DATA(lv_cds)  = COND string(
         WHEN mv_one = abap_true
-        THEN |CDS 매핑: 테이블 { lines( mt_pick ) NUMBER = USER }개에 대표 CDS 1개씩 (찾은 CDS { mv_cds_cnt NUMBER = USER }개)|
-        ELSE |CDS 매핑: CDS { mv_cds_cnt NUMBER = USER }개, 필드 짝 { lines( mt_map ) NUMBER = USER }건| ).
+        THEN |CDS 매핑: 테이블 { lines( mt_pick ) NUMBER = USER }개에 대표 CDS 1개씩 | &&
+             |(찾은 CDS { mv_cds_cnt NUMBER = USER }개, 그중 릴리스된 표준 CDS { lines( mt_rel ) NUMBER = USER }개)|
+        ELSE |CDS 매핑: CDS { mv_cds_cnt NUMBER = USER }개 (릴리스된 표준 CDS { lines( mt_rel ) NUMBER = USER }개), | &&
+             |필드 짝 { lines( mt_map ) NUMBER = USER }건| ).
       WRITE: / lv_head,
              / lv_cds.
       ULINE.
@@ -364,9 +375,12 @@ CLASS lcl_col_survey IMPLEMENTATION.
     DATA lr_cds   TYPE RANGE OF ddlname.
     DATA lr_batch TYPE RANGE OF ddlname.
     DATA lt_ddl   TYPE SORTED TABLE OF ddlname WITH UNIQUE KEY table_line.
+    DATA lt_keep  TYPE SORTED TABLE OF ddlname WITH UNIQUE KEY table_line.
+    DATA lt_std   TYPE STANDARD TABLE OF ddlname WITH EMPTY KEY.
+    DATA lv_ddl   TYPE ddlname.
     DATA lt_full  TYPE SORTED TABLE OF ddls_ris_index-used_artifact_fullname WITH UNIQUE KEY table_line.
 
-    " CDS 이름 범위: 넣으면 그 CDS 만, 비우면 모든 CDS (표준 + Z)
+    " CDS 이름 범위: 넣으면 그 CDS 만, 비우면 전부 (아래 3) 에서 릴리스된 표준 CDS + Z·Y CDS 만 남김)
     lr_cds = s_cds[].
 
     " 이번에 내려받는 테이블의 사용처 이름 '\TY:테이블'
@@ -401,10 +415,48 @@ CLASS lcl_col_survey IMPLEMENTATION.
         INSERT ls_use-ddlsrc_name INTO TABLE lt_ddl.       " 같은 CDS 는 한 번만
       ENDIF.
     ENDLOOP.
+
+    " 3) 클라우드에서 쓸 수 있는 CDS 만 남긴다
+    "    표준 CDS: ABAP Cloud 용으로 릴리스된 것만 (ADT 의 API 상태 탭이 읽는 ARS_W_API_STATE:
+    "              C1 계약, RELEASED, '클라우드 개발에서 사용' 켜짐). 예: I_PRODUCT 는 남고 VC_INTEGRATION_MARA 는 빠짐
+    "    우리 CDS(Z·Y): 그대로 남김
+    progress( '릴리스된 CDS 확인 중…' ).
+    LOOP AT lt_ddl INTO lv_ddl.
+      IF lv_ddl NP 'Z*' AND lv_ddl NP 'Y*'.
+        APPEND lv_ddl TO lt_std.
+      ENDIF.
+    ENDLOOP.
+    CLEAR mt_rel.
+    LOOP AT lt_std INTO lv_ddl.
+      DATA(lv_sidx) = sy-tabix.
+      APPEND VALUE #( sign = 'I' option = 'EQ' low = lv_ddl ) TO lr_batch.
+      IF lines( lr_batch ) < c_batch AND lv_sidx < lines( lt_std ).
+        CONTINUE.
+      ENDIF.
+      SELECT DISTINCT object_id
+        FROM ars_w_api_state
+        WHERE object_id                 IN @lr_batch
+          AND object_type               =  'DDLS'
+          AND sub_object_type           =  'CDS_STOB'
+          AND compatibility_contract    =  'C1'
+          AND release_state             =  'RELEASED'
+          AND use_in_sap_cloud_platform =  'X'
+        INTO TABLE @DATA(lt_rel).
+      LOOP AT lt_rel INTO DATA(ls_rel).
+        INSERT CONV ddlname( ls_rel-object_id ) INTO TABLE mt_rel.
+      ENDLOOP.
+      CLEAR lr_batch.
+    ENDLOOP.
+    LOOP AT lt_ddl INTO lv_ddl.
+      IF lv_ddl CP 'Z*' OR lv_ddl CP 'Y*' OR line_exists( mt_rel[ table_line = lv_ddl ] ).
+        INSERT lv_ddl INTO TABLE lt_keep.
+      ENDIF.
+    ENDLOOP.
+    lt_ddl = lt_keep.
     mv_cds_cnt = lines( lt_ddl ).
 
-    " 3) CDS 소스를 200개씩 읽어서 필드 짝 (테이블 필드 → CDS 요소)
-    LOOP AT lt_ddl INTO DATA(lv_ddl).
+    " 4) CDS 소스를 200개씩 읽어서 필드 짝 (테이블 필드 → CDS 요소)
+    LOOP AT lt_ddl INTO lv_ddl.
       DATA(lv_idx) = sy-tabix.
       APPEND VALUE #( sign = 'I' option = 'EQ' low = lv_ddl ) TO lr_batch.
       IF lines( lr_batch ) < c_cds_batch AND lv_idx < mv_cds_cnt.
@@ -429,14 +481,64 @@ CLASS lcl_col_survey IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD read_successors.
+
+    " 테이블의 후속 CDS: SAP 가 '이 테이블 대신 이 CDS 를 쓰라'고 정한 것 (ADT 의 API 상태 → Successor)
+    "   예: BKPF → I_JOURNALENTRY, KNA1 → I_CUSTOMER, CSKS → I_COSTCENTER
+    "   후속 칸 이름은 시스템 릴리스마다 다를 수 있어서 칸 목록만 동적으로 읽고, 없으면 건너뜀
+    "   (그래도 대표 CDS 는 릴리스 여부·필드 수로 고른다)
+    TYPES: BEGIN OF ty_row,
+             object_id             TYPE c LENGTH 120,
+             successor_object_name TYPE c LENGTH 120,
+           END OF ty_row.
+    DATA lt_row   TYPE STANDARD TABLE OF ty_row WITH EMPTY KEY.
+    DATA lt_tabs  TYPE SORTED TABLE OF dd02l-tabname WITH UNIQUE KEY table_line.
+    DATA lr_batch TYPE tr_tab.
+    DATA lv_cols  TYPE string VALUE `OBJECT_ID, SUCCESSOR_OBJECT_NAME`.
+
+    CLEAR mt_succ.
+    LOOP AT mt_map INTO DATA(ls_map).
+      INSERT ls_map-base_tab INTO TABLE lt_tabs.
+    ENDLOOP.
+
+    LOOP AT lt_tabs INTO DATA(lv_tab).
+      DATA(lv_idx) = sy-tabix.
+      APPEND VALUE #( sign = 'I' option = 'EQ' low = lv_tab ) TO lr_batch.
+      IF lines( lr_batch ) < c_batch AND lv_idx < lines( lt_tabs ).
+        CONTINUE.
+      ENDIF.
+      TRY.
+          SELECT (lv_cols)
+            FROM ars_w_api_state
+            WHERE object_id   IN @lr_batch
+              AND object_type =  'TABL'
+            INTO CORRESPONDING FIELDS OF TABLE @lt_row.
+        CATCH cx_sy_dynamic_osql_error.
+          RETURN.                                          " 후속 칸이 없는 릴리스
+      ENDTRY.
+      LOOP AT lt_row INTO DATA(ls_row) WHERE successor_object_name IS NOT INITIAL.
+        INSERT VALUE #( base_tab = ls_row-object_id
+                        cds_name = to_upper( ls_row-successor_object_name ) ) INTO TABLE mt_succ.
+      ENDLOOP.
+      CLEAR lr_batch.
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
   METHOD pick_cds.
 
     " 테이블당 대표 CDS 하나만 남긴다 (테이블 : CDS = 1 : 1)
-    "   ① 이 테이블을 'select from' 으로 읽는 CDS (join 으로만 붙인 CDS 보다 먼저)
-    "   ② 이 테이블 필드를 많이 쓰는 CDS
-    "   ③ CDS 이름 순
-    DATA lt_cand TYPE SORTED TABLE OF ty_tabcds WITH UNIQUE KEY base_tab cds_name.
-    DATA lt_keep TYPE tt_map.
+    "   ① SAP 가 이 테이블 대신 쓰라고 정한 후속 CDS (예: BKPF → I_JOURNALENTRY, KNA1 → I_CUSTOMER)
+    "   ② 릴리스된 표준 CDS (클라우드용 이름) → ③ Z·Y CDS
+    "   ④ 이 테이블을 'select from' 으로 읽는 CDS (join 으로만 붙인 CDS 보다 먼저)
+    "   ⑤ 이 테이블 필드를 많이 쓰는 CDS (MARA 처럼 후속 CDS 가 여럿이면 보통 I_PRODUCT)
+    "   ⑥ CDS 이름 순
+    DATA lt_cand  TYPE SORTED TABLE OF ty_tabcds WITH UNIQUE KEY base_tab cds_name.
+    DATA lt_keep  TYPE tt_map.
+    DATA lv_upper TYPE ddlname.
+
+    read_successors( ).
 
     " 후보: 테이블 + CDS 별 쓴 필드 수
     LOOP AT mt_map INTO DATA(ls_map).
@@ -444,10 +546,15 @@ CLASS lcl_col_survey IMPLEMENTATION.
            WITH TABLE KEY base_tab = ls_map-base_tab
                           cds_name = ls_map-cds_name.
       IF sy-subrc <> 0.
+        lv_upper = to_upper( ls_map-cds_name ).
         INSERT VALUE #( base_tab = ls_map-base_tab
                         cds_name = ls_map-cds_name
                         is_main  = xsdbool( line_exists( mt_main[ base_tab = ls_map-base_tab
-                                                                   cds_name = ls_map-cds_name ] ) ) )
+                                                                   cds_name = ls_map-cds_name ] ) )
+                        rank     = COND #( WHEN line_exists( mt_succ[ base_tab = ls_map-base_tab
+                                                                       cds_name = lv_upper ] ) THEN 3
+                                           WHEN line_exists( mt_rel[ table_line = lv_upper ] ) THEN 2
+                                           ELSE 1 ) )
                INTO TABLE lt_cand ASSIGNING <ls_cand>.
       ENDIF.
       <ls_cand>-fields = <ls_cand>-fields + 1.
@@ -459,8 +566,9 @@ CLASS lcl_col_survey IMPLEMENTATION.
       READ TABLE mt_pick INTO DATA(ls_best) WITH TABLE KEY base_tab = ls_cand-base_tab.
       IF sy-subrc <> 0.
         INSERT ls_cand INTO TABLE mt_pick.
-      ELSEIF ( ls_cand-is_main = abap_true AND ls_best-is_main = abap_false )
-          OR ( ls_cand-is_main = ls_best-is_main AND ls_cand-fields > ls_best-fields ).
+      ELSEIF ls_cand-rank > ls_best-rank
+          OR ( ls_cand-rank = ls_best-rank AND ls_cand-is_main = abap_true AND ls_best-is_main = abap_false )
+          OR ( ls_cand-rank = ls_best-rank AND ls_cand-is_main = ls_best-is_main AND ls_cand-fields > ls_best-fields ).
         MODIFY TABLE mt_pick FROM ls_cand.
       ENDIF.
     ENDLOOP.
@@ -487,8 +595,12 @@ CLASS lcl_col_survey IMPLEMENTATION.
     CONSTANTS lc_main    TYPE string VALUE `\bas\s+select\s+(?:distinct\s+)?from\s+([\w/]+)(?:\s+as\s+([\w/]+))?`.
     " join 대상 'join X [as A]'
     CONSTANTS lc_join    TYPE string VALUE `\bjoin\s+([\w/]+)(?:\s+as\s+([\w/]+))?`.
-    " 요소 '[별칭.]필드 [as 이름]' — 이 모양이 아니면 식(cast·case·함수·연산)이라 건너뜀
+    " 요소 '[별칭.]필드 [as 이름]'
     CONSTANTS lc_elem    TYPE string VALUE `^(?:([\w/]+)\.)?([\w/]+)(?:\s+as\s+([\w/]+))?$`.
+    " 요소 'cast( [별칭.]필드 as 타입 [preserving type] ) as 이름' — 타입만 바꾼 것 (릴리스 CDS 에 많음, 예: I_PRODUCT 의 Product)
+    "   이 두 모양이 아니면 식(case·함수·연산·겹친 cast)이라 건너뜀
+    CONSTANTS lc_cast    TYPE string
+      VALUE `^cast\s*\(\s*(?:([\w/]+)\.)?([\w/]+)\s+as\s+[\w/.:]+(?:\s*\([\s\d,]*\))?(?:\s+preserving\s+type)?\s*\)\s+as\s+([\w/]+)$`.
 
     TYPES: BEGIN OF ty_alias,
              alias  TYPE string,
@@ -563,7 +675,10 @@ CLASS lcl_col_survey IMPLEMENTATION.
       CLEAR: lv_qual, lv_field, lv_as.
       FIND FIRST OCCURRENCE OF PCRE lc_elem IN lv_elem IGNORING CASE SUBMATCHES lv_qual lv_field lv_as.
       IF sy-subrc <> 0.
-        CONTINUE.                " 식(cast·case·함수·연산) → 원천 필드 하나로 안 정해짐
+        FIND FIRST OCCURRENCE OF PCRE lc_cast IN lv_elem IGNORING CASE SUBMATCHES lv_qual lv_field lv_as.
+        IF sy-subrc <> 0.
+          CONTINUE.              " 식(case·함수·연산) → 원천 필드 하나로 안 정해짐
+        ENDIF.
       ENDIF.
 
       " 원천: 별칭으로 정한다 (별칭이 없으면 메인 소스). 연관 노출(_Text)·연관 경로(_Text.Name)는 건너뜀
@@ -1180,7 +1295,7 @@ ENDCLASS.
 INITIALIZATION.
 *----------------------------------------------------------------------*
   t_b1 = '조회 조건 (업무 모듈 전부 + Z·Y 테이블 안에서)'.
-  t_b2 = 'CDS 매핑 (사용처 — CDS 이름 범위를 비우면 모든 CDS)'.
+  t_b2 = 'CDS 매핑 (릴리스된 표준 CDS + Z·Y CDS. 이름 범위를 비우면 전부)'.
   t_b3 = '출력'.
 
   " 선택 텍스트 (텍스트 요소를 안 만들어도 보이게)

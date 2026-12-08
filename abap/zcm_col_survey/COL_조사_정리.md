@@ -22,7 +22,7 @@
 | 파일 | **10만 건씩 나눠서 여러 파일** | 엑셀 한 시트 최대 1,048,576행이라 전체를 한 파일에 못 담음. 한 테이블이 두 파일로 나뉘지 않게 테이블 경계에서 끊음 |
 | 개발 방식 | **SAP GUI 리포트 1개** | 1회성 용도라 가볍게. PC 저장이 바로 됨 |
 | 저장 위치 | **PC만** (서버 파일 저장은 뺌) | 필요 없다고 확인함. 오래 걸리면 테이블 범위를 나눠 여러 번 실행 |
-| CDS 기준 | **사용처(where-used)로 자동 매핑**. CDS 이름 범위를 비우면 모든 CDS(표준 + Z) | 테이블 필드는 항상 전부 나오고, 매핑되는 CDS가 있는 필드만 CDS 칸에 값이 들어감 (예: `ZTCM00010` → `ZCM_I_TEST01`). 우리 CDS만 보려면 `Z*`, `Y*` |
+| CDS 기준 | **사용처(where-used)로 자동 매핑**. CDS는 **클라우드용으로 릴리스된 표준 CDS + 우리 Z·Y CDS**만 | 목적이 클라우드(ABAP Cloud)에서 쓸 이름 찾기라서 (예: `MARA-MATNR` → `I_Product-Product`, `ZTCM00010` → `ZCM_I_TEST01`). 릴리스 안 된 표준 CDS(예: `VC_INTEGRATION_MARA`)는 클라우드에서 못 써서 뺌. 테이블 필드는 항상 전부 나오고, 매핑되는 CDS가 있는 필드만 CDS 칸에 값이 들어감 |
 | 테이블 : CDS | **기본은 1 : 1** (테이블당 대표 CDS 1개, 필드 한 줄) | 한 테이블을 여러 CDS가 읽으면 줄이 CDS 수만큼 나뉘어 보기 어려움. 필요하면 "CDS 전부"로 바꿔 모두 볼 수 있음 |
 
 ### 검토했다가 뺀 방식
@@ -45,14 +45,14 @@
 ### 처리 흐름
 
 ```
-[선택화면]  조회 범위(기본 업무 모듈 전부 + Z·Y) / 조건 / CDS 이름 범위(비우면 모든 CDS) / 출력 방식 / 파일 하나당 건수 / xlsx·csv
+[선택화면]  조회 범위(기본 업무 모듈 전부 + Z·Y) / 조건 / CDS 이름 범위(비우면 릴리스 CDS + Z·Y CDS 전부) / 출력 방식 / 파일 하나당 건수 / xlsx·csv
      │
      ├─ 1) 테이블 목록: DD02L + DD02T + TADIR ($ 패키지 제외) + TDEVC → DF14L(애플리케이션 컴포넌트)
      │      → 업무 모듈 목록(mt_mod)의 코드와 그 하위 컴포넌트만 넣고, Z·Y 테이블은 무조건 넣음
-     ├─ 2) CDS 매핑 (CDS 이름 범위를 비우면 모든 CDS)
+     ├─ 2) CDS 매핑 (릴리스된 표준 CDS + Z·Y CDS. CDS 이름 범위를 비우면 그 전부)
      │      ① DDLS_RIS_INDEX(CDS 사용처 인덱스)에서 1)의 테이블을 직접 읽는 CDS 찾기
      │      ② 그 CDS 소스(DDDDLSRC)를 200개씩 읽어서 '[별칭.]필드 [as 이름]' 요소를 테이블 필드와 짝지음
-     │      ③ (테이블당 대표 CDS 1개일 때) 테이블마다 CDS 하나만 남김 — 6장 규칙
+     │      ③ (테이블당 대표 CDS 1개일 때) 테이블마다 CDS 하나만 남김 — 6장 규칙 (SAP 후속 CDS → 릴리스 CDS → Z·Y CDS)
      ├─ 3) 테이블 500개씩 필드 조회: DD03L + DD04T + DD03T → 2)의 짝을 붙임
      │      → 출력 행을 버퍼에 쌓다가 "파일 하나당 건수"가 차면 파일 저장 후 비움
      │        (메모리에는 파일 한 개 분량만 올라감)
@@ -77,11 +77,11 @@
 | 테이블 유형 | 기본 `TRANSP`(투명 테이블). 구조까지 받으려면 `INTTAB` 추가 |
 | 설명 언어 | 기본 로그온 언어. 번역이 없으면 영어 설명 |
 
-**CDS 매핑 (사용처 — CDS 이름 범위를 비우면 모든 CDS)**
+**CDS 매핑 (릴리스된 표준 CDS + Z·Y CDS. 이름 범위를 비우면 전부)**
 
 | 항목 | 설명 |
 |---|---|
-| CDS 이름 범위 | 찾을 CDS(DDL 소스 이름) 범위. **비우면 모든 CDS (표준 + Z)**. 우리 CDS만 보려면 `Z*`, `Y*`, 표준 인터페이스 뷰만이면 `I_*`. 모든 CDS는 분석할 소스가 많아서 느림 |
+| CDS 이름 범위 | 찾을 CDS(DDL 소스 이름) 범위. **비우면 릴리스된 표준 CDS + Z·Y CDS 전부**. 우리 CDS만 보려면 `Z*`, `Y*`. 범위를 넣어도 릴리스 안 된 표준 CDS는 안 나옴 |
 | 테이블당 대표 CDS 1개 (기본) | 테이블 : CDS = 1 : 1. 필드마다 한 줄 |
 | CDS 전부 | 그 테이블을 읽는 CDS를 모두. 한 필드가 CDS 수만큼 줄이 나뉨 |
 
@@ -123,7 +123,8 @@
 SE11/ADT의 "사용처 목록"과 같은 원리입니다. 기존 `zcl_cmsm_ddl_where_used`가 쓰는 방식을 필드 단위로 넓혔습니다.
 
 1. **CDS 찾기**: 표준 테이블 `DDLS_RIS_INDEX`(CDS 사용처 인덱스)에서 `USED_ARTIFACT_FULLNAME = '\TY:<테이블>'`인 CDS를 찾음 (CDS 이름 범위 안, `$` 패키지 CDS 제외)
-2. **필드 짝**: 그 CDS 소스(`DDDDLSRC`)에서 `select from` / `join` 대상과 별칭을 읽고, `{ … }` 요소 목록에서 `[별칭.]필드 [as 이름]` 모양만 골라 테이블 필드와 짝지음
+2. **클라우드용만 남김**: 표준 CDS는 ADT의 API 상태 탭이 읽는 `ARS_W_API_STATE`에서 **C1 계약 · `RELEASED` · 클라우드 개발에서 사용(`USE_IN_SAP_CLOUD_PLATFORM`)** 인 것만 남김. Z·Y CDS는 그대로
+3. **필드 짝**: 그 CDS 소스(`DDDDLSRC`)에서 `select from` / `join` 대상과 별칭을 읽고, `{ … }` 요소 목록에서 `[별칭.]필드 [as 이름]` 또는 `cast( [별칭.]필드 as 타입 ) as 이름` 모양만 골라 테이블 필드와 짝지음
 
 예시
 
@@ -133,13 +134,19 @@ ZTCM00010 (테이블)                 ZCM_I_TEST01 (CDS)
 
   → ZTCM00010 / DOCNO  →  CDS: ZCM_I_Test01 / CDS 필드: DocNo
   → ZTCM00010 / ERDAT  →  CDS: ZCM_I_Test01 / CDS 필드: erdat
+
+MARA (테이블)                      I_PRODUCT (릴리스된 표준 CDS)
+  ... as select from mara { key mara.matnr as Product, ... }   (cast( mara.matnr as … ) as Product 모양이어도 됨)
+
+  → MARA / MATNR  →  CDS: I_Product / CDS 필드: Product
 ```
 
 | 구분 | 결과 |
 |---|---|
 | CDS 뷰 엔티티 (`define view entity`) / DDIC 기반 CDS (`define view`) | **둘 다 됨** |
 | `join`으로 붙인 테이블 | 별칭으로 어느 테이블 필드인지 구분해서 짝지음 |
-| 식으로 만든 요소 (`cast`, `case`, `coalesce`, 연산, 함수) | **빠짐** (원천 필드 하나로 정할 수 없음) |
+| 타입만 바꾼 `cast( 필드 as 타입 [preserving type] ) as 이름` | **됨** (릴리스 CDS에 많음) |
+| 그 밖의 식 (`case`, `coalesce`, 연산, 함수, 겹친 `cast`) | **빠짐** (원천 필드 하나로 정할 수 없음) |
 | 연관(`_Assoc`), 경로(`_Assoc.Field`), 파라미터 | 빠짐 |
 | CDS 위에 CDS (예: `I_` → `C_`) | **테이블을 직접 읽는 CDS(1단계)만** 나옴 |
 | `union` | 첫 번째 `select`만 읽음 |
@@ -150,11 +157,16 @@ ZTCM00010 (테이블)                 ZCM_I_TEST01 (CDS)
 
 한 테이블을 여러 CDS가 읽으면 아래 순서로 하나만 고릅니다.
 
-1. 그 테이블을 `select from`으로 읽는 CDS (다른 CDS에 `join`으로만 붙은 경우보다 먼저)
-2. 그 테이블 필드를 더 많이 쓰는 CDS
-3. CDS 이름 순 (앞선 것)
+1. **SAP 후속 CDS**: SAP가 "이 테이블 대신 이 CDS를 쓰라"고 정한 것 (ADT API 상태의 Successor. 예: `BKPF` → `I_JOURNALENTRY`, `KNA1` → `I_CUSTOMER`, `CSKS` → `I_COSTCENTER`)
+2. **릴리스된 표준 CDS** (클라우드용 이름)
+3. **Z·Y CDS**
+4. 그 테이블을 `select from`으로 읽는 CDS (다른 CDS에 `join`으로만 붙은 경우보다 먼저)
+5. 그 테이블 필드를 더 많이 쓰는 CDS (`MARA`처럼 후속 CDS가 여럿이면 보통 필드를 제일 많이 쓰는 `I_PRODUCT`)
+6. CDS 이름 순 (앞선 것)
 
-보통 테이블 바로 위의 기본 인터페이스 뷰(예: `ZCM_I_TEST01`)가 뽑힙니다. 조회 전용 뷰나 다른 뷰에 텍스트용으로 `join`된 경우는 밀립니다. 한 필드가 대표 CDS의 요소 여러 개에 쓰였으면(예: `a.matnr as Material, a.matnr as Product`) 하나만 남깁니다.
+후속 CDS는 `ARS_W_API_STATE`의 후속 칸(`SUCCESSOR_OBJECT_NAME`)에서 읽습니다. 시스템 릴리스에 그 칸이 없으면 건너뛰고 2번부터 고릅니다.
+
+표준 테이블은 보통 SAP가 정한 기본 인터페이스 뷰(예: `MARA` → `I_PRODUCT`)가, Z 테이블은 테이블 바로 위의 우리 인터페이스 뷰(예: `ZCM_I_TEST01`)가 뽑힙니다. 조회 전용 뷰나 다른 뷰에 텍스트용으로 `join`된 경우는 밀립니다. 한 필드가 대표 CDS의 요소 여러 개에 쓰였으면(예: `a.matnr as Material, a.matnr as Product`) 하나만 남깁니다.
 
 인덱스에 빠진 CDS가 있으면 (활성화했는데 매핑이 안 나오면) 개발 시스템에서 SE38 `SDDIC_DDLS_INDEX_ALL_SOURCES`를 한 번 실행해 인덱스를 다시 만듭니다 (기존 `zcl_cmsm_ddl_where_used` 주석과 같은 안내).
 

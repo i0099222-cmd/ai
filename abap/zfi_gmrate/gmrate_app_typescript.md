@@ -57,7 +57,7 @@ Fiori generator (VS Code / BAS: *Fiori: Open Application Generator*)
 
 ```
 webapp/
-├─ manifest.json                          ✎ 3번 (라이브러리 · 탭 2개 · 컨트롤러 확장 등록)
+├─ manifest.json                          ✎ 3번 (라이브러리 · 탭 2개 · 주차 필터 · 컨트롤러 확장 등록)
 └─ ext/
    ├─ controller/
    │  ├─ ControllerExtension.d.ts         ✎ getView 한 줄 추가 (없으면 새로)
@@ -67,7 +67,9 @@ webapp/
    │  └─ gmRatePivot.ts                   ★ 줄 모으기 · 정렬 · 입력 검사 (순수 함수)
    └─ fragment/
       ├─ GmRateMain.fragment.xml          ★ GM rate 탭 자리
-      └─ GmRateHistory.fragment.xml       ★ History 탭 자리
+      ├─ GmRateHistory.fragment.xml       ★ History 탭 자리
+      ├─ WeekRangeFilter.fragment.xml     ★ 주차 From ~ To 칸  (week_from_to_filter.md)
+      └─ WeekRangeFilter.ts               ★ 주차 칸 ↔ Week 조건 (week_from_to_filter.md)
 ```
 
 ★ 새로 만드는 파일 · ✎ 고치는 파일. `<앱 ID>`는 전부 실제 앱 ID로 바꾼다 (JSDoc `@namespace`, manifest).
@@ -104,13 +106,26 @@ generator가 만든 설정은 그대로 두고 `views`와 `initialLoad`를 넣�
       { "key": "history", "label": "History", "template": "<앱 ID>.ext.fragment.GmRateHistory" }
     ],
     "showCounts": false
+  },
+  "controlConfiguration": {
+    "@com.sap.vocabularies.UI.v1.SelectionFields": {
+      "filterFields": {
+        "Week": {
+          "label": "주차",
+          "property": "Week",
+          "template": "<앱 ID>.ext.fragment.WeekRangeFilter",
+          "availability": "Default",
+          "position": { "placement": "Before", "anchor": "MemoryFlag" }
+        }
+      }
+    }
   }
 }
 ```
 
 - `views`를 넣으면 generator가 만든 기본 표 자리가 탭으로 바뀐다.
 - 세로 목록도 남기려면 `SelectionPresentationVariant` 어노테이션을 만들고 `{ "key": "flat", "annotationPath": "com.sap.vocabularies.UI.v1.SelectionPresentationVariant#Flat" }`를 세 번째로 넣는다.
-- 주차 From~To 필터(`week_from_to_filter.md`)의 `controlConfiguration`은 그대로 둔다. 두 탭에 모두 걸린다.
+- `controlConfiguration`은 주차 From~To 커스텀 필터다. 프래그먼트·모듈과 설명은 [`week_from_to_filter.md`](week_from_to_filter.md). **키는 `Week`** (다른 이름이면 조건이 안 걸린다). 두 탭에 모두 걸린다.
 
 ### 3-3. 컨트롤러 확장 등록 (`sap.ui5.extends.extensions`)
 
@@ -758,10 +773,10 @@ generator가 만든 `package.json` 스크립트 그대로 쓴다. TypeScript는 
 
 ## 7. 확인·테스트
 
-시스템에서 돌려 보기 전에 이것부터 본다.
+목 서버에서는 아래가 모두 됐다 ([검증한 것](#검증한-것--안-한-것)). 시스템에서도 같은지 본다.
 
 - [ ] `npx tsc --noEmit` 오류 없음
-- [ ] [이동] → `onViewNeedsRefresh`가 불린다. 처음엔 그 안에 `console.log(parameters)`를 넣어 `filterConditions`가 들어오는지 본다
+- [ ] 앱을 열면 / [이동] / 탭을 바꾸면 두 탭이 다시 읽힌다 (`onViewNeedsRefresh`). 안 되면 그 안에 `console.log(parameters)`를 넣어 `filterConditions`가 들어오는지 본다
 - [ ] 두 탭에 툴바와 표가 나온다
 - [ ] 저장할 때 Network 탭에 `$batch` 요청이 **한 번** 나가고, 그 안에 PATCH/POST가 들어 있다
 
@@ -799,5 +814,11 @@ generator가 만든 `package.json` 스크립트 그대로 쓴다. TypeScript는 
 ### 검증한 것 / 안 한 것
 
 - **했음** · Fiori tools TypeScript 템플릿의 `tsconfig.json`과 `ControllerExtension.d.ts`로 `tsc` 타입 검사 (UI5 1.120, 1.136 타입): 오류 없음. `getView` 줄을 빼면 위 타입 오류가 나는 것도 확인. `gmRatePivot.ts`의 줄 모으기·정렬·입력 검사를 예시 데이터로 한 번 실행.
-- **안 했음** · 실제 S/4HANA 시스템에서 실행. 7번 확인 항목부터 본다.
+- **했음 (목 서버)** · UI5 tooling(SAPUI5 1.120.53) + FE 목 서버에 백엔드 md와 같은 엔터티(`GmRate`, `GmRateHistory`, `Company`)를 두고 이 문서의 manifest · 컨트롤러 · 프래그먼트를 그대로 띄웠다.
+  - 앱 열기: `onViewNeedsRefresh`가 불려 회사 3곳 열(회사코드 순) × 8줄, History 탭도 같은 모양
+  - 주차 From `202620` / To `202640` → [이동]: `GmRate`·`GmRateHistory` 요청 둘 다 `$filter=Week ge '202620' and Week le '202640'`, 두 탭 4줄. 탭을 바꿔도 같은 조건으로 다시 읽음
+  - 줄 클릭 → 2칸 수정 → 저장: `$batch` 한 번에 PATCH 2건(바꾼 칸만), 표에 반영
+  - [생성] → 새 버전, 한 칸만 입력 → 저장: `$batch` 한 번에 POST 6건(2줄 × 회사 3곳), 빈 칸 0
+  - 같은 버전 다시 생성: "이미 있습니다", 요청 안 나감
+- **안 했음** · 실제 S/4HANA 시스템에서 실행, 서버 오류 때 전부 반영 안 되는지(8번), ETag 충돌. 7번 확인 항목부터 본다.
 - `visibleRowCount`는 UI5 1.119부터 deprecated지만 동작한다.

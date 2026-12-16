@@ -112,9 +112,9 @@
 
 ## 적용 후 확인
 
-FE custom view와 OData V4 표준 API로 짰지만 **시스템에서 돌려 보지 않았다.** 아래가 되는지 본다.
+**FE 목 서버(SAPUI5 1.120.53)에서는** 앱 열기 · 주차 필터 · 탭 전환 · 수정(PATCH) · 생성(POST) · 중복 생성 막기까지 됐다 (자세한 건 [`gmrate_app_typescript.md`](gmrate_app_typescript.md) '검증한 것'). **실제 시스템에서는 아직 안 돌려 봤다.** 아래가 되는지 본다.
 
-- [ ] [이동]을 누르면 `onViewNeedsRefresh`가 불린다. 처음엔 그 안에 `console.log(parameters)`를 넣어 `filterConditions`가 들어오는지 본다. 안 불리면 알려 준다 (필터바 `search` 이벤트에 직접 거는 방법으로 바꾼다).
+- [ ] [이동]을 누르면 `onViewNeedsRefresh`가 불린다 (목 서버에서는 됨). 안 되면 그 안에 `console.log(parameters)`를 넣어 `filterConditions`가 들어오는지 본다.
 - [ ] 두 탭에 툴바·표가 나온다. 안 나오면 fragment의 `app:gmRateView` 값과 `xmlns:app` 줄을 본다.
 - [ ] 주차 From~To 조건이 두 탭에 같이 걸린다 (Network 탭 요청의 `$filter`).
 - [ ] 저장할 때 `$batch` 요청이 **한 번** 나가고 그 안에 PATCH/POST가 들어 있다.
@@ -140,4 +140,4 @@ FE custom view와 OData V4 표준 API로 짰지만 **시스템에서 돌려 보�
 
 - **삭제**는 넣지 않았다. 필요하면 수정 창에 [삭제]를 두고 그 줄(버전·메모리여부)의 건을 모두 `context.delete(GROUP)`로 쌓아 같은 방식으로 보낸다.
 - **엑셀 내려받기**는 가로 표 툴바에 버튼을 두고 `pivot>/main` 데이터를 `sap/ui/export/Spreadsheet`로 내보내면 된다 (CMSM 앱 `MainListExt`와 같은 방식).
-- 드래프트를 뺐으므로 `week_from_to_filter.md` 테스트의 '드래프트 줄' 항목(8, 9)은 해당 없다.
+- 주차 From~To 필터는 [`week_from_to_filter.md`](week_from_to_filter.md) (FE 커스텀 필터, manifest 키 `Week`).

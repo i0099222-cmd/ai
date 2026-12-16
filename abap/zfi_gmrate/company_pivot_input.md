@@ -21,6 +21,23 @@
 
 > 이 문서의 이전 판(버전 하나씩 여는 커스텀 페이지)은 이 판으로 바뀌었다. 커스텀 페이지 route·target·뷰를 이미 만들었으면 지운다.
 
+## 회사코드가 추가되면
+
+**코드마스터(회사 CDS)에 데이터만 넣으면 열이 생긴다. 코드·CDS·BDEF·manifest·어노테이션은 건드리지 않는다.**
+
+```
+코드마스터 CDS (서비스에 Company 로 노출)          GM rate 탭 / History 탭 / 생성·수정 창
+ 3000  ─┐                                          버전 | 메모리여부 | 3000 | 5100 | 5000 | 6000
+ 5100   ├─ [이동] 때마다 읽음 → 회사 수만큼 열 ──▶                                        ▲ 새 열
+ 5000   │
+ 6000  ─┘  ← 새로 추가
+```
+
+- 회사코드는 어디에도 고정으로 적혀 있지 않다. 컨트롤러가 [이동]을 누를 때마다 `/Company`를 읽어 열을 다시 맞춘다 (`loadCompanies` → `syncCompanyColumns`). 앱을 다시 열 필요도 없다.
+- 생성·수정 창의 입력 칸도 같은 목록으로 만든다. 새 회사는 바로 입력할 수 있다.
+- 기존 버전 줄의 새 회사 칸은 빈 칸으로 보인다. 그 줄을 수정·저장하면 그 칸이 만들어진다 (입력 안 하면 0).
+- 회사를 코드마스터에서 빼면 열도 빠진다. 데이터는 지워지지 않는다.
+
 ## 결정
 
 | 항목 | 결정 |
@@ -191,11 +208,25 @@ define view entity ZR_FI_GmRateHist
 ## 3. 서비스 정의
 
 ```
-  expose ZI_FI_CompanyCodeVH as Company;         // 코드마스터 회사 (회사코드·법인명)
+  expose ZI_FI_GmRateCompany as Company;         // 열이 될 회사 (아래 CDS, 회사코드·법인명)
   expose ZR_FI_GmRateHist    as GmRateHistory;
 ```
 
 서비스 바인딩을 다시 게시한다.
+
+`Company`로 노출하는 CDS가 **열이 될 회사만** 돌려줘야 한다. 코드마스터가 여러 코드 그룹을 한 테이블에 담고 있거나 사용 여부 칸이 있으면, 회사 그룹·사용 중인 것만 고르는 CDS를 하나 만들어 그걸 노출한다.
+
+```
+define view entity ZI_FI_GmRateCompany
+  as select from <코드마스터 테이블 또는 CDS>
+{
+  key <회사코드 칸> as CompanyCode,
+      <법인명 칸>   as CompanyName,
+      <표시 순서 칸> as SortOrder        // 있으면. 컨트롤러 COMPANY_ORDER = "SortOrder"
+}
+where <코드그룹 칸> = '<회사 그룹>'      // 코드 그룹이 섞여 있을 때
+  and <사용여부 칸> = 'X'                // 사용 여부 칸이 있을 때
+```
 
 ---
 
@@ -318,7 +349,7 @@ import { SelectionMode } from "sap/ui/table/library";
   GM rate 리스트 리포트 컨트롤러 확장 (드래프트 없음)
   - 탭 2개(custom view): GM rate / History. 탭 자리(VBox app:gmRateView)에 툴바·표를 만든다
   - 표: 한 건씩 온 데이터를 한 줄로 모은다. 줄 = (버전, 메모리여부) [History 는 + 변경일시, 변경자], 열 = 코드마스터 회사
-  - 필터바 [이동] → onViewNeedsRefresh → 두 탭 모두 같은 조건으로 다시 읽기
+  - 필터바 [이동] → onViewNeedsRefresh → 코드마스터 다시 읽어 회사 열 맞춤 → 두 탭 모두 같은 조건으로 다시 읽기
   - [생성] → 버전 + 메모리여부 2줄 창 / 줄 클릭 → 그 줄 수정 창
   - 저장: 바뀐 칸만 묶음(GROUP)에 쌓고 submitBatch 한 번 → 같은 change set 이라 하나라도 실패하면 전부 반영 안 됨
       있던 칸 = setProperty(PATCH) / 없던 칸 = create(POST) / 빈 칸 = 0
@@ -355,6 +386,7 @@ type Company = { code: string; name: string };
 type Line = Record<string, string>;          // 화면 한 줄: Version, MemoryFlag, memoryText, (ChangedAt …), c3000, c5100 …
 
 const GROUP = "gmRateSave";                  // 저장 버튼까지 변경을 모아 두는 묶음
+const FIXED_COLUMNS: Record<Kind, number> = { main: 2, history: 4 };   // 회사 열 앞의 고정 열 수 (버전, 메모리여부 [, 변경일시, 변경자])
 const MAIN_LINE = [F.version, F.memory];                              // GM rate 탭: 이 값이 같으면 한 줄
 const HISTORY_LINE = [F.version, F.memory, F.changedAt, F.changedBy]; // History 탭: 같은 저장 = 같은 변경일시 → 한 줄
 
@@ -406,8 +438,7 @@ function serverErrors(): string[] {
  * @controller
  */
 export default class ListExt extends ControllerExtension<ExtensionAPI> {
-	private companies!: Company[];
-	private companiesLoaded!: Promise<void>;
+	private companies!: Company[];              // 마지막으로 읽은 코드마스터 회사 = 지금 열
 	private grids!: Partial<Record<Kind, Table>>;
 	private filters?: Filter[];                // 마지막 [이동] 의 필터바 조건
 
@@ -416,9 +447,6 @@ export default class ListExt extends ControllerExtension<ExtensionAPI> {
 			this.companies = [];
 			this.grids = {};
 			this.base.getView()!.setModel(new JSONModel({ main: [], history: [] }), "pivot");
-			this.companiesLoaded = this.loadCompanies().catch((error: Error) => {
-				MessageBox.error(`코드마스터 회사를 읽지 못했습니다.\n${error.message}`);
-			});
 		},
 
 		// custom view 를 다시 그려야 할 때 FE 가 부른다 ([이동], 탭 바꿈)
@@ -449,16 +477,39 @@ export default class ListExt extends ControllerExtension<ExtensionAPI> {
 		}
 	}
 
-	// 코드마스터 회사 → 열
+	// 코드마스터 회사 → 열. [이동]마다 다시 읽는다 (회사가 늘면 앱을 다시 열지 않아도 열이 늘어남)
 	private async loadCompanies(): Promise<void> {
 		const select = [F.company, F.companyName, ...(COMPANY_ORDER ? [COMPANY_ORDER] : [])];
 		const records = await this.readAll(COMPANY_SET, [], select, [new Sorter(COMPANY_ORDER || F.company)]);
 		this.companies = records.map((r) => ({ code: String(r[F.company]), name: String(r[F.companyName] ?? "") }));
 	}
 
-	// 두 탭 다시 읽기 (마지막 필터바 조건)
+	// 표의 회사 열을 지금 회사 목록에 맞춘다. 목록이 그대로면 아무것도 안 함
+	private syncCompanyColumns(table: Table, kind: Kind): void {
+		const key = this.companies.map((c) => c.code).join(",");
+		if (table.data("companies") === key) {
+			return;
+		}
+		table.getColumns().slice(FIXED_COLUMNS[kind]).forEach((column) => column.destroy());
+		for (const company of this.companies) {
+			table.addColumn(new Column({
+				width: "7rem",
+				hAlign: HorizontalAlign.End,
+				label: new Label({ text: company.code, tooltip: company.name }),
+				template: new Text({ text: `{pivot>${cellProp(company.code)}}`, wrapping: false })
+			}));
+		}
+		table.data("companies", key);
+	}
+
+	// 두 탭 다시 읽기 (마지막 필터바 조건). 코드마스터부터 읽어 열을 맞춘다
 	private async reload(): Promise<void> {
-		await this.companiesLoaded;
+		try {
+			await this.loadCompanies();
+		} catch (error) {
+			MessageBox.error(`코드마스터 회사를 읽지 못했습니다.\n${(error as Error).message}`);
+			return;
+		}
 		const filters = this.filters ?? [];
 		await Promise.all([
 			this.loadGrid("main", GM_RATE_SET, MAIN_LINE, filters),
@@ -471,6 +522,7 @@ export default class ListExt extends ControllerExtension<ExtensionAPI> {
 		if (!table) {
 			return; // 그 탭이 manifest 에 없음
 		}
+		this.syncCompanyColumns(table, kind);
 		table.setBusy(true);
 		try {
 			const records = await this.readAll(path, filters, [...lineFields, F.company, F.rate]);
@@ -512,7 +564,7 @@ export default class ListExt extends ControllerExtension<ExtensionAPI> {
 			rows: `{pivot>/${kind}}`,
 			selectionMode: SelectionMode.None,
 			visibleRowCount: 15,
-			fixedColumnCount: kind === "main" ? 2 : 4,
+			fixedColumnCount: FIXED_COLUMNS[kind],
 			noData: "[이동]을 누르면 조회합니다."
 		});
 		table.addColumn(textColumn("버전", F.version, "9rem"));
@@ -521,14 +573,7 @@ export default class ListExt extends ControllerExtension<ExtensionAPI> {
 			table.addColumn(textColumn("변경일시", "changedAtText", "11rem"));
 			table.addColumn(textColumn("변경자", F.changedBy, "8rem"));
 		}
-		for (const company of this.companies) {
-			table.addColumn(new Column({
-				width: "7rem",
-				hAlign: HorizontalAlign.End,
-				label: new Label({ text: company.code, tooltip: company.name }),
-				template: new Text({ text: `{pivot>${cellProp(company.code)}}`, wrapping: false })
-			}));
-		}
+		// 회사 열은 syncCompanyColumns 가 붙인다
 
 		const toolbar = new Toolbar({ content: [new Title({ text: kind === "main" ? "GM rate" : "History" })] });
 		if (kind === "main") {
@@ -739,7 +784,8 @@ FE custom view와 OData V4 표준 API로 짰지만 **시스템에서 돌려 보�
 | 7 | 수정 창에 `abc`, `1.234` | 칸 위치와 함께 오류, 저장 안 됨 |
 | 8 | 한 칸만 서버 오류가 나게 하고 저장 | 전부 반영 안 됨, 창과 입력값 그대로 |
 | 9 | 다른 사람이 같은 줄을 먼저 고친 뒤 저장 | `etag master`가 있으면 저장 실패, 없으면 덮어씀 |
-| 10 | 코드마스터에 회사 추가 → 앱 다시 열기 | 새 열 (값은 빈 칸). 그 줄을 수정·저장하면 새 회사 칸이 0으로 생김 |
+| 10 | 앱을 연 채로 코드마스터에 회사 추가 → [이동] | 두 탭에 새 열 (값은 빈 칸). [생성]·수정 창에도 새 회사 칸. 그 줄을 수정·저장하면 새 회사 칸이 생김 |
+| 11 | 코드마스터에서 회사 하나 빼기 → [이동] | 그 열이 빠짐. GM rate 데이터는 그대로 |
 
 ## 참고
 

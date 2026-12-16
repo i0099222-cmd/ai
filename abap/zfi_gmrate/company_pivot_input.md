@@ -59,172 +59,39 @@
 
 | 예시 | 뜻 | 바꿀 곳 |
 |---|---|---|
-| `ZR_FI_GmRate` / `ZC_FI_GmRate` / `ztfi_gmrate` | GM rate BO 루트 / 프로젝션 / 테이블 | BDEF |
+| `ZR_FI_GmRate` / `ZC_FI_GmRate` / `ztfi_gmrate` | GM rate BO 루트 / 프로젝션 / 테이블 | [`gmrate_backend.md`](gmrate_backend.md) 9번 |
 | `/GmRate` | GM rate 엔터티 셋 (리스트 리포트 `contextPath`) | `gmRateConfig.ts` `GM_RATE_SET` |
-| `/GmRateHistory`, `ztfi_gmrate_h` | history 엔터티 셋 / 테이블 | `gmRateConfig.ts` `HISTORY_SET`, 2번 |
+| `/GmRateHistory`, `ztfi_gmrate_h` | history 엔터티 셋 / 테이블 | `gmRateConfig.ts` `HISTORY_SET`, 백엔드 서비스 정의 |
 | `/Company`, `CompanyName` | 코드마스터 회사 엔터티 셋 / 법인명 | 서비스 정의, `gmRateConfig.ts` `COMPANY_SET`·`F.companyName` |
 | `Version`, `MemoryFlag`, `CompanyCode`, `GmRate`, `ChangedAt`, `ChangedBy` | 필드 이름 | `gmRateConfig.ts` `F` |
 | `M` / `N` | 메모리여부 값 (memory / non_memory) | `gmRateConfig.ts` `MEMORY_ROWS` |
 | `<앱 ID>` | 앱 ID (예: `zfi.gmrate`) | manifest, 컨트롤러 `@namespace` |
 | `GmRateList` | 리스트 리포트 target id | manifest |
 
-테이블에 버전·메모리여부·회사·GM rate 말고 **필수 칸이 더 있으면**(예: 주차 `Week`) `gmRateConfig.ts`의 `EXTRA_CREATE_FIELDS`에 넣는다 (예: `(version) => ({ Week: version.slice(0, 6) })`). 아니면 BO에 determination을 둔다.
+주차 `Week`는 백엔드 determination `setWeek`가 버전 앞 6자리로 채운다. 그래서 앱의 `EXTRA_CREATE_FIELDS`는 비워 둔다. 테이블에 필수 칸이 더 있으면 같은 방식(determination)으로 채운다.
 
 ## 바꿀 것
 
 | 순서 | 대상 | 작업 |
 |---|---|---|
-| 1 | BDEF (R, C), 행동 구현 클래스 | 드래프트 제거, 키 필드 수정 잠금, history 쓰기(additional save) |
-| 2 | history 테이블·CDS | 새로 (as-is에 history 테이블이 있으면 그걸 쓴다) |
-| 3 | 서비스 정의 / 바인딩 | 회사·history 엔터티 노출, 다시 게시 |
+| 1~3 | 백엔드 (테이블, CDS, BDEF, 행동 구현 클래스, 서비스) | [`gmrate_backend.md`](gmrate_backend.md) |
 | 4~6 | 앱 (manifest, fragment, TypeScript) | [`gmrate_app_typescript.md`](gmrate_app_typescript.md) |
 
 ---
 
-## 1. BDEF
+## 1~3. 백엔드 (테이블 · CDS · BDEF · 서비스)
 
-### 1-1. R (`ZR_FI_GmRate`)
+**[`gmrate_backend.md`](gmrate_backend.md)로 옮겼다.** 드래프트 빼는 법, 소스 전부, 활성화 순서, 화면 없이 확인하는 클래스, 문제 해결까지 거기 있다.
 
-지울 것: `with draft;`, `draft table …`, `total etag …`, `draft action Edit / Activate / Discard / Resume`, `draft determine action Prepare`.
-바꿀 것: 맨 윗줄에 `with additional save` (history를 이 앱이 쓰지 않으면 빼도 된다), 필드 잠금 두 줄.
-
-```
-managed with additional save implementation in class zbp_r_fi_gmrate unique;
-strict ( 2 );
-
-define behavior for ZR_FI_GmRate alias GmRate
-persistent table ztfi_gmrate
-lock master
-authorization master ( instance )     // 지금 설정 그대로
-etag master LocalLastChangedAt        // 변경 시각 칸이 있을 때만. 없으면 이 줄을 뺀다
-{
-  create;
-  update;
-  delete;
-
-  field ( mandatory : create ) Version, MemoryFlag, CompanyCode;
-  field ( readonly : update )  Version, MemoryFlag, CompanyCode;   // 만든 뒤엔 GM rate 만 고친다
-
-  mapping for ztfi_gmrate corresponding
-  {
-    // 지금 매핑 그대로
-  }
-}
-```
-
-### 1-2. C (`ZC_FI_GmRate`)
-
-지울 것: `use draft;`, `use action Edit / Activate / Discard / Resume / Prepare;`. `use create; use update; use delete;`는 남긴다.
-
-### 1-3. history 쓰기 (`zbp_r_fi_gmrate` 로컬 타입)
-
-한 번 저장에서 바뀐 칸은 **같은 변경일시**로 남긴다. 그래야 History 탭에서 한 줄로 묶인다.
-
-```abap
-CLASS lsc_zr_fi_gmrate DEFINITION INHERITING FROM cl_abap_behavior_saver.
-  PROTECTED SECTION.
-    METHODS save_modified REDEFINITION.
-ENDCLASS.
-
-CLASS lsc_zr_fi_gmrate IMPLEMENTATION.
-  METHOD save_modified.
-    DATA history TYPE STANDARD TABLE OF ztfi_gmrate_h WITH EMPTY KEY.
-    DATA now     TYPE abp_lastchange_tstmpl.
-
-    GET TIME STAMP FIELD now.
-    DATA(user) = cl_abap_context_info=>get_user_technical_name( ).
-
-    " 새로 만든 칸
-    LOOP AT create-gmrate INTO DATA(created).
-      APPEND VALUE #( version      = created-Version
-                      memory_flag  = created-MemoryFlag
-                      company_code = created-CompanyCode
-                      changed_at   = now
-                      changed_by   = user
-                      gm_rate      = created-GmRate ) TO history.
-    ENDLOOP.
-
-    " GM rate 를 고친 칸
-    LOOP AT update-gmrate INTO DATA(updated) WHERE %control-GmRate = if_abap_behv=>mk-on.
-      APPEND VALUE #( version      = updated-Version
-                      memory_flag  = updated-MemoryFlag
-                      company_code = updated-CompanyCode
-                      changed_at   = now
-                      changed_by   = user
-                      gm_rate      = updated-GmRate ) TO history.
-    ENDLOOP.
-
-    IF history IS NOT INITIAL.
-      INSERT ztfi_gmrate_h FROM TABLE @history.
-    ENDIF.
-  ENDMETHOD.
-ENDCLASS.
-```
-
-- 삭제도 남기려면 `delete-gmrate`를 같은 방식으로 돌고, 구분 칸(예: `change_type = 'D'`)을 테이블에 추가한다.
-- 1번을 활성화한 뒤 드래프트 테이블은 쓰는 곳이 없으면 삭제한다.
-
-## 2. history 테이블 · CDS
-
-as-is에 history 테이블이 있으면 테이블은 건너뛰고 그 테이블로 CDS만 만든다. 컨트롤러는 `HISTORY_LINE` 필드 값이 같은 칸끼리 한 줄로 묶는다.
-
-```
-@EndUserText.label : 'GM rate 변경 이력'
-@AbapCatalog.enhancement.category : #NOT_EXTENSIBLE
-@AbapCatalog.tableCategory : #TRANSPARENT
-@AbapCatalog.deliveryClass : #A
-@AbapCatalog.dataMaintenance : #RESTRICTED
-define table ztfi_gmrate_h {
-  key client       : abap.clnt not null;
-  key version      : <ztfi_gmrate 의 version 과 같은 타입> not null;
-  key memory_flag  : <ztfi_gmrate 의 memory_flag 와 같은 타입> not null;
-  key company_code : <ztfi_gmrate 의 company_code 와 같은 타입> not null;
-  key changed_at   : abp_lastchange_tstmpl not null;
-  changed_by       : abp_lastchange_user;
-  gm_rate          : <ztfi_gmrate 의 gm_rate 와 같은 타입>;
-}
-```
-
-```
-@AccessControl.authorizationCheck: #NOT_REQUIRED
-@EndUserText.label: 'GM rate 변경 이력'
-define view entity ZR_FI_GmRateHist
-  as select from ztfi_gmrate_h
-{
-  key version                    as Version,
-  key memory_flag                as MemoryFlag,
-  key company_code               as CompanyCode,
-  key changed_at                 as ChangedAt,
-      changed_by                 as ChangedBy,
-      gm_rate                    as GmRate,
-      substring( version, 1, 6 ) as Week      // 필터바 주차 조건이 History 탭에도 걸리게
-}
-```
-
-**필터바에 있는 필드는 history 엔터티에도 같은 이름으로 있어야 한다.** History 탭도 필터바 조건으로 읽기 때문이다. 없는 필드로 조건을 걸면 History 탭에 '읽지 못했습니다'가 뜬다.
-
-## 3. 서비스 정의
-
-```
-  expose ZI_FI_GmRateCompany as Company;         // 열이 될 회사 (아래 CDS, 회사코드·법인명)
-  expose ZR_FI_GmRateHist    as GmRateHistory;
-```
-
-서비스 바인딩을 다시 게시한다.
-
-`Company`로 노출하는 CDS가 **열이 될 회사만** 돌려줘야 한다. 코드마스터가 여러 코드 그룹을 한 테이블에 담고 있거나 사용 여부 칸이 있으면, 회사 그룹·사용 중인 것만 고르는 CDS를 하나 만들어 그걸 노출한다.
-
-```
-define view entity ZI_FI_GmRateCompany
-  as select from <코드마스터 테이블 또는 CDS>
-{
-  key <회사코드 칸> as CompanyCode,
-      <법인명 칸>   as CompanyName,
-      <표시 순서 칸> as SortOrder        // 있으면. 컨트롤러 COMPANY_ORDER = "SortOrder"
-}
-where <코드그룹 칸> = '<회사 그룹>'      // 코드 그룹이 섞여 있을 때
-  and <사용여부 칸> = 'X'                // 사용 여부 칸이 있을 때
-```
+| 객체 | 내용 |
+|---|---|
+| `ztfi_gmrate_h`, `ZR_FI_GmRateHist` | 변경 이력 테이블 · CDS (History 탭) |
+| `ZI_FI_GmRateCompany` | 열이 될 회사 (코드마스터에서 회사만) |
+| `ZR_FI_GmRate`, `ZC_FI_GmRate` + MDE | BO 루트 · 프로젝션 (법인명, 필터바) |
+| BDEF R · C | 드래프트 없음, 키 잠금, `setWeek`, `checkValues`, `with additional save` |
+| `zbp_r_fi_gmrate` | 권한, 주차 채우기, 검증, 이력 쓰기 (`save_modified`) |
+| `ZUI_FI_GMRATE` / `_O4` | `GmRate`, `GmRateHistory`, `Company` 노출, OData V4 UI |
+| `zcl_fi_gmrate_check` | 화면 없이 생성 · 수정 · 이력 · 검증 확인 |
 
 ---
 

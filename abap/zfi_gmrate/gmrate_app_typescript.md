@@ -2,7 +2,7 @@
 
 > Fiori generator **List Report Page(OData V4, TypeScript)** 로 만든 앱에 회사별 가로 화면을 붙이는 프런트엔드 코드 전부.
 > 프리스타일이 아니다: 필터바·변형·탭·타일은 FE가 그리고, 탭 안의 가로 표와 생성·수정 창만 TypeScript로 그린다.
-> 백엔드(BDEF 드래프트 제거, history 테이블·CDS, 회사 CDS, 서비스 정의)는 [`company_pivot_input.md`](company_pivot_input.md) 1~3번.
+> 백엔드(테이블, CDS, BDEF, 행동 구현 클래스, 서비스)는 [`gmrate_backend.md`](gmrate_backend.md). 설계 개요는 [`company_pivot_input.md`](company_pivot_input.md).
 
 **목차** · [한눈에 보기](#한눈에-보기) · [1. 프로젝트 만들기](#1-프로젝트-만들기) · [2. 파일 구성](#2-파일-구성) · [3. manifest.json](#3-manifestjson) · [4. 코드](#4-코드) · [5. 코드 흐름](#5-코드-흐름) · [6. 실행·배포](#6-실행배포) · [7. 확인·테스트](#7-확인테스트) · [8. 문제 해결](#8-문제-해결)
 
@@ -142,7 +142,7 @@ generator가 만든 설정은 그대로 두고 `views`와 `initialLoad`를 넣�
 | `MEMORY_ROWS` | 메모리여부 값과 화면 글자. 이 줄들이 [생성] 때 같이 생긴다 | `M` memory / `N` non_memory |
 | `VERSION_FORMAT` | [생성] 버전 형식 검사 | `202650_01` 형식 |
 | `RATE_FORMAT` | GM rate 입력 형식 | -999.99 ~ 999.99 |
-| `EXTRA_CREATE_FIELDS` | 새 건에 같이 넣을 필수 칸 (예: 주차) | 없음 |
+| `EXTRA_CREATE_FIELDS` | 새 건에 같이 넣을 필수 칸. 주차는 백엔드 `setWeek`가 채우므로 넣지 않는다 | 없음 |
 
 ```ts
 /*
@@ -790,7 +790,7 @@ generator가 만든 `package.json` 스크립트 그대로 쓴다. TypeScript는 
 | [이동]을 눌러도 표가 안 바뀜 | `onViewNeedsRefresh` 호출 여부 (`console.log`). 안 불리면 알려 준다: 필터바 `search` 이벤트에 직접 거는 방식으로 바꾼다 |
 | History 탭에 '읽지 못했습니다' | history 엔터티에 필터바 필드(예: `Week`)가 같은 이름으로 있는지 |
 | 회사 열이 하나도 없음 | `Company` 엔터티 셋 이름, 회사 CDS 결과 (코드 그룹·사용 여부 조건) |
-| 생성할 때 "필수 입력" 서버 오류 | 테이블의 다른 필수 칸 → `EXTRA_CREATE_FIELDS` |
+| 생성할 때 "필수 입력" 서버 오류 | 테이블의 다른 필수 칸 → 백엔드 determination (`gmrate_backend.md` 3-1), 급하면 `EXTRA_CREATE_FIELDS` |
 | 저장 실패 창에 서버 문구가 없음 | UI5 1.118 미만이면 `Messaging` 대신 `sap.ui.getCore().getMessageManager()` |
 | 저장 일부만 반영됨 | change set이 나뉜 것. Network 탭 `$batch` 내용을 알려 준다 |
 
